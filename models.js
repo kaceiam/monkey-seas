@@ -1043,7 +1043,7 @@ function buildWorldMap() {
 // ---------- Chip shop + chips ----------
 const CHIPS = [
   ['Island Chip', 0x2a7aff, 'anchor', '#8ab8ff'], ['Spawn Chip', 0x2fbf4a, 'house', '#90f0a0'],
-  ['EXP Chip', 0xf0b020, 'star', '#ffe080'], ['Haki Chip', 0xe0302a, 'flame', '#ff9080'],
+  ['EXP Chip', 0xf0b020, 'star', '#ffe080'], ['Spirit Chip', 0xe0302a, 'flame', '#ff9080'],
   ['Race Chip', 0x8a3cff, 'star', '#c8a0ff'], ['Fruit Chip', 0x2aa0ff, 'fruit', '#90d8ff'],
   ['Awakening Chip', 0xff9a20, 'star', '#ffc080'], ['Event Chip', 0xff50c0, 'star', '#ffa0e0'],
 ];
@@ -1175,7 +1175,7 @@ const make = (name, fn) => spots.push([name, fn]);
       put(p, new THREE.Mesh(new THREE.PlaneGeometry(0.35, 0.098), new THREE.MeshBasicMaterial({ map: t })), 0, 0.92, 0.212);
     }
   });
-  make('Haki Trainer', p => {
+  make('Spirit Trainer', p => {
     put(p, box(0.8, 0.45, 0.6, 0x9a3a2a), 0, 0.22, -0.1);
     put(p, cone(0.65, 0.3, 0x2a2a2a, 4), 0, 0.6, -0.1, 0, Math.PI / 4, 0);
     put(p, cone(0.4, 0.25, 0x2a2a2a, 4), 0, 0.85, -0.1, 0, Math.PI / 4, 0);

@@ -1284,7 +1284,7 @@ float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
         world.add(drops); movers.push(drops);
       }
     }
-    const ring = ['shop', 'Fruit Dealer', 'Quest Board', 'Upgrade Plaza', 'Haki Trainer', 'Raid Portal'];
+    const ring = ['shop', 'Fruit Dealer', 'Quest Board', 'Upgrade Plaza', 'Spirit Trainer', 'Raid Portal'];
     ring.forEach((what, i) => {
       const a = Math.PI / 2 + Math.PI / 6 + i / ring.length * Math.PI * 2;   // leaves the south side open for the wheel
       const x = isl.x + Math.cos(a) * 22, z = isl.z + Math.sin(a) * 22;
@@ -1294,7 +1294,7 @@ float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       else {
         const owner = new THREE.Group();
         owner.add(buildKeyLocation(what, owner));
-        place(isl, owner, x, z, yaw, what === 'Haki Trainer' ? 8 : 5);   // (the dojo is a real building, as tall as the houses around it)
+        place(isl, owner, x, z, yaw, what === 'Spirit Trainer' ? 8 : 5);   // (the dojo is a real building, as tall as the houses around it)
         for (const s of owner.userData.spinners || []) spinners.push(s);
         if (what === 'Fruit Dealer') {   // glue the stall's swirly fruits into one piece (one draw instead of eight)
           owner.updateMatrixWorld(true);
@@ -1326,7 +1326,7 @@ float ln(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
       if (what === 'shop') return;   // (the Chip Shop already has its own CHIP SHOP sign; no second floating label)
       const sign = label(what === 'shop' ? 'Chip Shop' : what === 'Raid Portal' ? 'Portal to ' + MAPS[(mapIndex + 1) % MAPS.length].name : what, what === 'Raid Portal' ? '#e0b0ff' : '#ffffff');
       sign.scale.set(what === 'Raid Portal' ? 7 : 4, what === 'Raid Portal' ? 1.75 : 1, 1);
-      sign.position.set(x, groundAt(isl, x, z) + (what === 'Upgrade Plaza' ? 11 : what === 'Haki Trainer' ? 9.5 : 7.5), z);   // (above the tall crystal / the bigger dojo)
+      sign.position.set(x, groundAt(isl, x, z) + (what === 'Upgrade Plaza' ? 11 : what === 'Spirit Trainer' ? 9.5 : 7.5), z);   // (above the tall crystal / the bigger dojo)
       world.add(sign);
     });
 

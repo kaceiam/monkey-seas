@@ -6,7 +6,8 @@
 // Our own version: a monkey in a dark cloak, our own dragon and pillars. Not a copy of anyone from a show.
 //
 // Try it:  game.html?domain        (a sparring bot to use it on)
-// In the game: get the Cosmo Fruit, then press 4. If a boss is close, the domain hits it hard.
+// In the game: get the Cosmo Fruit, then press 4 (VR: hold trigger + grip + B). Every monster, boss and PvP player
+// near you gets pulled in, frozen and shattered. Nobody near? A sparring robot stands in.
 import * as THREE from 'three';
 import { glowSprite, buildGorilla } from './models.js';
 
@@ -53,7 +54,7 @@ function makeBot() {
 
 export function createDomain(ctx) {
   const { scene, params } = ctx;
-  let on = false, T = 0, speed = 1, holdEnd = false, lastAt = null, lastOpts = {}, G = null, P = null, C = null, hitDone = false, targetName = 'Sparring Bot', onHit = null;
+  let on = false, T = 0, speed = 1, holdEnd = false, lastAt = null, lastOpts = {}, G = null, P = null, C = null, hitDone = false, targetName = 'Sparring Bot', onHit = null, foes = [];
   const cam = new THREE.PerspectiveCamera(55, innerWidth / innerHeight, 0.05, 500);
 
   // ---------- the words on screen ----------
@@ -162,27 +163,52 @@ export function createDomain(ctx) {
       P.vrTitle.scale.set(16, 4, 1); P.vrTitle.renderOrder = 10; P.vrTitle.visible = false;
     }
     P.hero = add(G, makeHero(ctx), C.x, C.y, C.z + 6);
-    P.bot = add(G, makeBot(), C.x, C.y, C.z - 8);
-    // the crystals that grow round the bot
-    P.crystals = [];
-    for (let i = 0; i < 22; i++) {
-      const a = i / 22 * Math.PI * 2 + Math.random() * 0.3, r = 0.3 + Math.random() * 0.9, h = 1.6 + Math.random() * 2.4;
-      const c = new THREE.Mesh(new THREE.ConeGeometry(0.25 + Math.random() * 0.3, h, 5).translate(0, h / 2, 0), ICE());
-      c.position.set(C.x + Math.cos(a) * r, C.y, C.z - 8 + Math.sin(a) * r); c.rotation.set(Math.sin(a) * 0.45, Math.random() * 3, -Math.cos(a) * 0.45);
-      c.scale.set(1, 0.001, 1); c.userData.when = 12.2 + i * 0.07; G.add(c); P.crystals.push(c);
-    }
-    P.block = add(G, new THREE.Mesh(new THREE.OctahedronGeometry(1.6, 1), ICE()), C.x, C.y + 1.4, C.z - 8); P.block.scale.set(0.001, 0.001, 0.001);
+    // The enemies: everyone who was near you when you opened the domain (monsters, bosses, PvP players) gets pulled in.
+    // Nobody near you? Then the sparring robot stands in. Up to 3 in the front row, the rest behind.
+    const list = foes.length ? foes.slice(0, 6) : [makeBot()];
+    const front = Math.min(3, list.length), back = list.length - front;
+    P.foes = list.map((g, i) => {
+      const row = i < front ? 0 : 1, k = row ? back : front, j = row ? i - front : i;
+      const x = C.x + (j - (k - 1) / 2) * 2.6, z = C.z - 8 - row * 3;
+      if (g.userData.standIn) {   // fit it to about robot size, feet on the ice, facing you
+        g.position.set(0, 0, 0); g.rotation.set(0, 0, 0); g.scale.setScalar(1); g.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(g), sz = box.getSize(new THREE.Vector3());
+        const s = Math.min(2.3 / Math.max(0.01, sz.y), 2.6 / Math.max(0.01, sz.x, sz.z)); g.scale.setScalar(s);
+        g.position.set(x, C.y - box.min.y * s, z); g.lookAt(C.x, g.position.y, C.z + 6);
+        g.userData.faceY = g.rotation.y;
+      } else g.position.set(x, C.y, z);
+      G.add(g);
+      // the crystals that grow round it, and the ice block that freezes it
+      const crystals = [], n = Math.max(9, Math.round(22 / list.length));
+      for (let c2 = 0; c2 < n; c2++) {
+        const a = c2 / n * Math.PI * 2 + Math.random() * 0.3, r = 0.3 + Math.random() * 0.9, h = 1.6 + Math.random() * 2.4;
+        const c = new THREE.Mesh(new THREE.ConeGeometry(0.25 + Math.random() * 0.3, h, 5).translate(0, h / 2, 0), ICE());
+        c.position.set(x + Math.cos(a) * r, C.y, z + Math.sin(a) * r); c.rotation.set(Math.sin(a) * 0.45, Math.random() * 3, -Math.cos(a) * 0.45);
+        c.scale.set(1, 0.001, 1); c.userData.when = 12.2 + i * 0.12 + c2 * 0.07; G.add(c); crystals.push(c);
+      }
+      const block = add(G, new THREE.Mesh(new THREE.OctahedronGeometry(1.6, 1), ICE()), x, C.y + 1.4, z); block.scale.set(0.001, 0.001, 0.001);
+      return { g, crystals, block, at: new THREE.Vector3(x, C.y + 1.4, z) };
+    });
   }
 
-  function clear() { if (G) { scene.remove(G); G.traverse(o => { o.geometry?.dispose?.(); }); } G = P = null; }
+  function clear() {
+    if (G) {
+      scene.remove(G);
+      for (const f of P?.foes || []) if (f.g.userData.standIn) f.g.traverse(o => [].concat(o.material || []).forEach(m => m.dispose()));   // (their own colour copies)
+      for (const f of P?.foes || []) if (f.g.userData.keepGeo) G.remove(f.g);   // (copies of real monsters share their shapes: don't throw those away)
+      G.traverse(o => { o.geometry?.dispose?.(); });
+    }
+    G = P = null;
+  }
 
   function shatter() {
-    const ctr = new THREE.Vector3(C.x, C.y + 1.4, C.z - 8);
-    const bits = [...P.crystals, P.block];
-    for (let i = 0; i < 40; i++) { const m = new THREE.Mesh(new THREE.TetrahedronGeometry(0.2 + Math.random() * 0.4, 0), ICE()); m.position.copy(ctr).add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 2.5, (Math.random() - 0.5) * 2)); G.add(m); bits.push(m); }
-    for (const m of bits) { const v = m.getWorldPosition(new THREE.Vector3()).sub(ctr); v.y = Math.abs(v.y) + 0.5; v.normalize().multiplyScalar(6 + Math.random() * 10); P.shards.push({ m, v, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8) }); }
-    for (let i = 0; i < 4; i++) { const g = glowSprite(i ? 0x9fe8ff : 0xffffff, 6 + i * 4); g.position.copy(ctr); G.add(g); P.shards.push({ m: g, v: new THREE.Vector3(), spin: new THREE.Vector3(), fade: true }); }
-    P.bot.visible = false;
+    for (const f of P.foes) {
+      const ctr = f.at, bits = [...f.crystals, f.block];
+      for (let i = 0; i < Math.round(40 / P.foes.length) + 8; i++) { const m = new THREE.Mesh(new THREE.TetrahedronGeometry(0.2 + Math.random() * 0.4, 0), ICE()); m.position.copy(ctr).add(new THREE.Vector3((Math.random() - 0.5) * 2, (Math.random() - 0.3) * 2.5, (Math.random() - 0.5) * 2)); G.add(m); bits.push(m); }
+      for (const m of bits) { const v = m.getWorldPosition(new THREE.Vector3()).sub(ctr); v.y = Math.abs(v.y) + 0.5; v.normalize().multiplyScalar(6 + Math.random() * 10); P.shards.push({ m, v, spin: new THREE.Vector3(Math.random() * 8, Math.random() * 8, Math.random() * 8) }); }
+      for (let i = 0; i < 3; i++) { const g = glowSprite(i ? 0x9fe8ff : 0xffffff, 6 + i * 4); g.position.copy(ctr); G.add(g); P.shards.push({ m: g, v: new THREE.Vector3(), spin: new THREE.Vector3(), fade: true }); }
+      f.g.visible = false;
+    }
   }
 
   // Where the dragon's head is at time u: circling the sky, then diving through the enemy and away up again.
@@ -248,12 +274,14 @@ export function createDomain(ctx) {
     $('.hp').style.display = T > 11.6 && T < 17.4 ? 'block' : 'none';
     let hp = 1 - ease(span(T, 12.4, 14.8)) * 0.97; if (T > 15.2) hp = 0;
     $('.hp i').style.width = (hp * 100).toFixed(1) + '%';
-    for (const c of P.crystals) if (c.parent && !P.shards.length) { const k = ease(span(T, c.userData.when, c.userData.when + 0.6)); c.scale.y = Math.max(0.001, k); if (crossed(c.userData.when)) beep(1800 + Math.random() * 1200, 0.12, 'sine', 0.035); }
     if (!P.shards.length) {
       const fz = ease(span(T, 13.6, 14.8));
-      P.block.scale.set(0.9 * fz + 0.001, 1.6 * fz + 0.001, 0.9 * fz + 0.001);
-      P.bot.traverse(o => { if (o.material?.color && o.material.emissive) o.material.emissive.setHex(fz > 0.3 ? 0x2a6aa8 : 0x000000); });
-      if (T < 13.6) P.bot.rotation.y = Math.sin(t * 6) * 0.15 * span(T, 11.2, 11.6);   // it wobbles in a panic
+      for (const f of P.foes) {
+        for (const c of f.crystals) { const k = ease(span(T, c.userData.when, c.userData.when + 0.6)); c.scale.y = Math.max(0.001, k); if (crossed(c.userData.when)) beep(1800 + Math.random() * 1200, 0.12, 'sine', 0.035 / Math.sqrt(P.foes.length)); }
+        f.block.scale.set(0.9 * fz + 0.001, 1.6 * fz + 0.001, 0.9 * fz + 0.001);
+        const froz = fz > 0.3; if (froz !== !!f.frozen) { f.frozen = froz; f.g.traverse(o => { if (o.material?.color && o.material.emissive) o.material.emissive.setHex(froz ? 0x2a6aa8 : 0x000000); }); }   // (stand-ins have their own copies of the colours)
+        if (T < 13.6) f.g.rotation.y = (f.g.userData.faceY || 0) + Math.sin(t * 6 + f.at.x) * 0.15 * span(T, 11.2, 11.6);   // it wobbles in a panic
+      }
     }
     if (crossed(15.2)) { shatter(); beep(70, 1.2, 'sawtooth', 0.15); for (let k = 0; k < 6; k++) setTimeout(() => beep(2200 + Math.random() * 1500, 0.15, 'square', 0.04), k * 60); if (!hitDone) { hitDone = true; onHit?.(); } }
     for (const s of P.shards) {
@@ -270,7 +298,7 @@ export function createDomain(ctx) {
     if (P.vrTitle) { P.vrTitle.visible = T > 8 && T < 11.4; P.vrTitle.material.opacity = Math.min(1, span(T, 8, 8.5), 1 - span(T, 11, 11.4)); }
     // the camera: a different shot for each part
     cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix();
-    const look = new THREE.Vector3(), face = new THREE.Vector3(C.x, C.y + 1.15, C.z + 5.74), botAt = new THREE.Vector3(C.x, C.y + 1.3, C.z - 8);
+    const look = new THREE.Vector3(), face = new THREE.Vector3(C.x, C.y + 1.15, C.z + 5.74), many = P.foes.length > 1 ? 1 : 0, botAt = new THREE.Vector3(C.x, C.y + 1.3, C.z - 8 - (P.foes.length > 3 ? 1.5 : 0));
     let shake = 0;
     if (T < 2.4) { const k = span(T, 0, 2.4); cam.position.set(C.x + 0.3 - k * 0.15, C.y + 1.22, C.z + 5.74 - 1.2 + k * 0.3); look.copy(face); }
     else if (T < 5.5) { const k = ease(span(T, 2.4, 5.2)); cam.position.set(C.x + 1.1 + k * 0.6, C.y + 1.5 + k * 0.5, C.z + 8.6 + k * 1.5); look.lerpVectors(botAt, new THREE.Vector3(C.x, C.y + 22, C.z - 6), k * 0.55); shake = T < 3.4 ? 0.06 : 0; }
@@ -281,7 +309,7 @@ export function createDomain(ctx) {
       look.addScaledVector(_n, -2); shake = roar * 0.12;
     }
     else if (T < 11.6) { const a = (T - 8) * 0.06; cam.position.set(C.x - 11 + a * 20, C.y + 2.2, C.z + 15); look.set(C.x, C.y + 9, C.z - 6); }
-    else if (T < 17.4) { const k = span(T, 12.6, 17.4), w = 1 - ease(span(T, 12, 12.8)); cam.position.set(C.x + 3.2 - k * 1.5 + w * 3, C.y + 2.4 + w * 2, C.z - 8 + 5.5 + k * 1.5 + w * 6); look.copy(botAt); shake = T > 15.2 && T < 16.2 ? 0.25 * (1 - span(T, 15.2, 16.2)) : T > 11.4 && T < 12.6 ? 0.08 : 0; }
+    else if (T < 17.4) { const k = span(T, 12.6, 17.4), w = 1 - ease(span(T, 12, 12.8)); cam.position.set(C.x + 3.2 - k * 1.5 + w * 3 - many * 2, C.y + 2.4 + w * 2 + many * 1.2, C.z - 8 + 5.5 + k * 1.5 + w * 6 + many * 3.5); look.copy(botAt); shake = T > 15.2 && T < 16.2 ? 0.25 * (1 - span(T, 15.2, 16.2)) : T > 11.4 && T < 12.6 ? 0.08 : 0; }
     else { const k = ease(span(T, 17.4, 19)); cam.position.set(C.x - 2, C.y + 3 + k * 14, C.z + 10 + k * 10); look.set(C.x, C.y + 6, C.z - 4); }
     if (shake) cam.position.add(new THREE.Vector3((Math.random() - 0.5) * shake, (Math.random() - 0.5) * shake, 0));
     cam.lookAt(look);
@@ -291,7 +319,7 @@ export function createDomain(ctx) {
 
   // at: where the domain opens (your feet). hit: called the moment the enemy shatters.
   function start(at, opts = {}) {
-    clear(); build(at);
+    clear(); foes = opts.targets || []; build(at);
     lastAt = at.clone(); lastOpts = opts; holdEnd = !!opts.hold;
     on = true; T = opts.from || 0; speed = opts.speed || 1; hitDone = false; onHit = opts.hit || null;
     targetName = opts.name || 'Sparring Bot'; $('.nm').textContent = targetName;

@@ -83,7 +83,7 @@ On the computer you can only look around (drag to spin).</div>
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { VRButton } from 'three/addons/webxr/VRButton.js';
-import { furMat, FUR_COLORS, M, FRUITS, glowSprite, fancyFruit, buildSerpent, label, buildGolem, buildWerewolf, buildGorilla } from './models.js';
+import { furMat, FUR_COLORS, M, FRUITS, glowSprite, fancyFruit, buildSerpent, label, buildGolem, buildWerewolf, buildKraken, buildGorilla, setLowDetail } from './models.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -93,7 +93,7 @@ import { OutlineEffect } from 'three/addons/effects/OutlineEffect.js';   // anim
 import { Pass } from 'three/addons/postprocessing/Pass.js';
 import { buildWorld, buildBoat, BOATS, MAPS, textSign } from './world.js';
 import { createCosmoEvent } from './event.js';
-import { createDomain, DOMAIN_COOLDOWN } from './domain.js';
+import { createDomain, DOMAIN_COOLDOWN, DOMAIN_LENGTH } from './domain.js';
 import { createPvp } from './pvp.js';
 import { COSMETICS, SLOTS, dress, bake } from './cosmetics.js';
 
@@ -487,7 +487,8 @@ function updateHealth(dt, t) {
 let lastRedFlash = 0;
 function hurt(dmg, t) {
   if (roam.spec) return;   // spectators can't be hurt
-  dmg *= 1 - 0.1 * (save.tough || 0);   // Toughness training from the Haki Trainer
+  if (domain.on) return;   // inside your domain nothing can hurt you (and you can't attack either)
+  dmg *= 1 - 0.1 * (save.tough || 0);   // Toughness training from the Spirit Trainer
   if (myPower()?.shield) dmg *= myPower().shield;   // Cosmo Fruit: the Star Shield takes half
   hp -= dmg; hurtAt = t;
   if (performance.now() - lastRedFlash > 500) { hurtFlash.material.opacity = 0.45; hurtFlash.visible = true; lastRedFlash = performance.now(); }   // at most one red flash every half second (lots of hits at once won't make it flash over and over)
@@ -809,13 +810,13 @@ function updateRaid(dt) {
     if (e.bar.isSprite) e.bar.position.set(e.obj.position.x, e.obj.position.y + e.centerY * 2 + 2, e.obj.position.z);
   }
 }
-// ================= Haki Trainer: Toughness training =================
-// A glowing button in front of the Haki Trainer. Each tier makes hits hurt 10% less (5 tiers, up to half damage).
+// ================= Spirit Trainer: Toughness training =================
+// A glowing button in front of the Spirit Trainer. Each tier makes hits hurt 10% less (5 tiers, up to half damage).
 const TOUGH_PRICES = [200, 500, 1000, 2000, 4000];
 let trainBtn = null, trainTag = null, trainTouching = false, trainCool = 0;
 function setupTrainer() {
   if (trainBtn) { scene.remove(trainBtn); scene.remove(trainTag); trainBtn = trainTag = null; }
-  const tr = world.keySpots?.['Haki Trainer'], hub = world.islands.find(i => i.hub);
+  const tr = world.keySpots?.['Spirit Trainer'], hub = world.islands.find(i => i.hub);
   if (!tr || !hub) return;
   const d = Math.hypot(hub.x - tr.x, hub.z - tr.z) || 1, fx = (hub.x - tr.x) / d, fz = (hub.z - tr.z) / d;
   trainBtn = new THREE.Mesh(new THREE.SphereGeometry(0.4, 16, 12), new THREE.MeshStandardMaterial({ color: 0x70c8ff, emissive: 0x70c8ff, emissiveIntensity: 0.9 }));
@@ -852,7 +853,7 @@ function updateTrainer() {
   camera.getWorldPosition(_head);
   if (!renderer.xr.isPresenting && _head.distanceTo(trainBtn.position) < 5 && performance.now() - trainHintAt > 4000) {
     trainHintAt = performance.now();
-    hint = (save.tough || 0) >= 5 ? 'Haki Trainer: Toughness is maxed' : 'Haki Trainer: press E to train Toughness (' + TOUGH_PRICES[save.tough || 0] + ' coins)'; hintAt = performance.now(); drawWrist();
+    hint = (save.tough || 0) >= 5 ? 'Spirit Trainer: Toughness is maxed' : 'Spirit Trainer: press E to train Toughness (' + TOUGH_PRICES[save.tough || 0] + ' coins)'; hintAt = performance.now(); drawWrist();
   }
 }
 // ================= First-time tutorial =================
@@ -1313,7 +1314,7 @@ function drawSettings() {
       '<div class="card quick"><h3>🐒 Your monkey <span class="me">Lv ' + save.level + ' · ' + (myFruit() || 'no fruit yet') + ' · 🪙 ' + save.coins + ' · 💎 ' + (save.gems || 0) + '</span></h3>' +
         '<div class="qrow"><button id="qTown">🏠 Back to town <small>R</small></button><button id="qMap">🌀 Next map <small>P</small></button><button id="qShop">🛍️ Style Shop</button><button id="qHelp">❓ How to play</button></div>' +
         (helpOpen ? '<div class="howto"><div><b>Computer</b><br>Click the game, then move the mouse to look<br><b>W A S D</b> walk · <b>Shift</b> run · <b>Space</b> jump<br><b>F</b> fly (Space up, C down)<br><b>J</b> gorilla arms: move the mouse down to slap the ground and push off<br><b>Click</b> blast · <b>hold the click</b> to charge move 2 · <b>3</b> hand sign ultimate · <b>4</b> Ice Realm (Cosmo Fruit)<br><b>E</b> use things: the fruit wheel, the Quest Board, the Style Shop<br><b>R</b> back to town · <b>P</b> next map · <b>M</b> this menu · <b>Esc</b> free the mouse</div>' +
-          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap either trigger</b> blast from that hand · <b>Hold grip + trigger</b> (either hand), then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate · <b>A</b> jump · <b>Left stick press</b> potion<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
+          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap either trigger</b> blast from that hand · <b>Hold grip + trigger</b> (either hand), then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate · <b>A</b> jump · <b>Left stick press</b> potion<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>Right trigger + grip + B together</b>: Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
           '<div><b>How to get strong</b><br>Spin the wheel for a fruit power (first spin free) · beat monsters and bosses for coins, gems and XP · do quests from the Quest Board · open the Daily Chest every day · buy boats to sail to other islands</div></div>' : '') +
       '</div>' +
       '<div class="card"><h3>🖥️ Screen</h3>' +
@@ -1507,7 +1508,8 @@ let bFishWasDown = false;
 function updateFishing() {
   if (renderer.xr.isPresenting && tutStep < 0) {   // VR: the B button casts and catches
     const r = hands.find(hh => hh.side === 'right' && hh.src), b = !!r?.src?.gamepad?.buttons?.[5]?.pressed;
-    if (b && !bFishWasDown) fishButton(r);
+    const squeeze = r?.src?.gamepad?.buttons?.[0]?.pressed && r?.src?.gamepad?.buttons?.[1]?.pressed;   // (trigger + grip + B is the Ice Realm, not fishing)
+    if (b && !bFishWasDown && !squeeze) fishButton(r);
     bFishWasDown = b;
   }
   sellFishAtShop();
@@ -2126,7 +2128,7 @@ function eatNow() {
   [0, 110, 220].forEach((ms, k) => setTimeout(() => { thump(0.12); beep(240 - k * 40, 0.06, 'square', 0.05); }, ms));   // munch munch munch
   setTimeout(() => { beep(523, 0.15); beep(784, 0.3, 'sine', 0.12); }, 380);
   for (const h of hands) buzz(h, 0.8, 150);
-  hint = f.kind === 'cosmo' ? 'COSMO FRUIT! You are MAX LEVEL. ' + (renderer.xr.isPresenting ? 'Press X' : 'Press 4') + ' for your Domain Expansion!' : 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
+  hint = f.kind === 'cosmo' ? 'COSMO FRUIT! You are MAX LEVEL. ' + (renderer.xr.isPresenting ? 'Squeeze trigger + grip + B on your right controller' : 'Press 4') + ' for your Domain Expansion!' : 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
   showWheel(); applyPerks(); drawWrist();
 }
 function updateEatFruit(t) {
@@ -2256,6 +2258,7 @@ function shoot(h) { if (boat && onBoat(camera.getWorldPosition(new THREE.Vector3
 const CANNON = { color: 0x30302c, speed: 42, size: 0.45, dmg: 3 };
 let cannonReadyAt = 0;
 function fireCannon(h) {
+  if (domain.on) return;
   const now = performance.now();
   if (now < cannonReadyAt) return;
   cannonReadyAt = now + 1200;
@@ -2389,6 +2392,7 @@ function updateZaps(dt) {
 }
 // Use move i from a spot looking a direction. Returns true if it fired.
 function useMove(i, pos, dir, h, p = myPower()) {
+  if (domain.on) return false;   // inside your domain nobody attacks: only the domain does
   if (!p) { hint = eatFruit ? 'Eat your fruit first to get its powers!' : 'No powers yet: spin the fruit wheel and eat your fruit!'; hintAt = performance.now(); drawWrist(); return false; }
   const now = nowS();
   if (save.level < MOVES[i].level) {
@@ -2474,7 +2478,7 @@ let wristCooling = false;
 //  (The A button still does move 3 too, as a backup.)
 const CHARGE_TIME = 0.7, SIGN_TIME = 0.6;
 const charge = { t: 0, glow: null, lastTick: 0 }, sign = { t: 0, glow: null, ring: null, fired: false, pc: 0 };
-let aWasDown = false, xWasDown = false, potWas = false, pollAt = 0;
+let aWasDown = false, comboWas = false, potWas = false, pollAt = 0;
 const _hv = new THREE.Vector3();
 // Each hand keeps its own trigger memory, speed and punch history, so BOTH hands can attack
 const newHandState = () => ({ tWas: false, used: false, downAt: 0, vel: new THREE.Vector3(), last: null, pushes: [] });
@@ -2532,11 +2536,17 @@ function pollMoveButtons() {
   const r = hands.find(h => h.side === 'right' && h.src), l = hands.find(h => h.side === 'left' && h.src);
   const btn = (h, n) => !!h?.src?.gamepad?.buttons?.[n]?.pressed;
   const rt = btn(r, 0), lt = btn(l, 0);
+  // The Ice Realm (Cosmo Fruit): squeeze ALL THREE on the right controller at once: trigger + grip + B (not A, that's jump)
+  const combo = rt && btn(r, 1) && btn(r, 5);
+  if (combo && !comboWas) useDomain();
+  comboWas = combo;
+  // No attacks while the menu is open (the triggers pick rows), inside your domain (only the domain fights), or while doing the 3-button squeeze
+  const locked = vrPanel.visible || domain.on || combo;
   // Ultimate: both triggers + hands pushed together
   const together = r && l && r.mesh.position.distanceTo(l.mesh.position) < 0.28;
   if (rt && lt) handState.right.used = handState.left.used = true;   // (going for the hand sign: no plain blast when you let go)
-  if (vrPanel.visible) { handState.right.used = handState.left.used = true; endCharge(); }   // (menu open: the triggers pick menu rows, they don't shoot)
-  if (rt && lt && together && !vrPanel.visible) {
+  if (locked) { handState.right.used = handState.left.used = true; endCharge(); }
+  if (rt && lt && together && !locked) {
     endCharge();
     _mid.copy(r.mesh.position).add(l.mesh.position).multiplyScalar(0.5);
     camera.getWorldDirection(_cd);
@@ -2558,7 +2568,7 @@ function pollMoveButtons() {
     if (t && !s.tWas) s.downAt = now;
     // Charge attack: hold grip + trigger on EITHER hand (a moment, so a quick tap is still a normal blast), then PUNCH forward as you let go
     const free = !charge.h || charge.h === h;   // (one charge at a time)
-    if (free && t && g && !vrPanel.visible && !(rt && lt && together) && (charge.t > 0 || now - s.downAt > 250)) { s.used = true; charge.h = h; stepCharge(dt, h.mesh.position, h); }
+    if (free && t && g && !locked && !(rt && lt && together) && (charge.t > 0 || now - s.downAt > 250)) { s.used = true; charge.h = h; stepCharge(dt, h.mesh.position, h); }
     else if (charge.t > 0 && charge.h === h) {
       const push = Math.max(...s.pushes.map(p => p[1]));
       if (charge.t >= CHARGE_TIME && push > 0.6) {   // launched with a punch: it flies the way your hand was moving
@@ -2576,12 +2586,9 @@ function pollMoveButtons() {
   if (charge.t > 0 && !charge.h?.src) endCharge();   // (controller went to sleep mid-charge)
   const down = btn(r, 4);
   if (down && !aWasDown) vrJump();   // A: jump!
-  const xDown = btn(l, 4);   // X on the left controller: the Ice Realm (Cosmo Fruit)
-  if (xDown && !xWasDown) useDomain();
   const pot = btn(l, 3);   // press the LEFT thumbstick in: drink a potion
   if (pot && !potWas) drinkPotion();
   potWas = pot;
-  xWasDown = xDown;
   aWasDown = down;
 }
 // VR jump (A button): works when you're standing on something or holding the ground
@@ -3607,11 +3614,42 @@ function useDomain() {
   if (domain.on || cosmo.on) return;
   if (nowS() < domainReadyAt) { hint = 'Frozen Abyss ready in ' + Math.ceil(domainReadyAt - nowS()) + ' s'; hintAt = performance.now(); drawWrist(); return; }
   domainReadyAt = nowS() + DOMAIN_COOLDOWN;
-  const me = camera.getWorldPosition(new THREE.Vector3());
-  let best = null, bd = 40;
-  for (const b of world.bosses) { if (b.deadUntil || !b.obj.visible) continue; const d = b.obj.position.distanceTo(me) - b.radius; if (d < bd) { bd = d; best = b; } }
-  const rival = !best && pvp.nearest(me, 40);   // PvP: no boss close? freeze the nearest rival player
-  domain.start(rig.position.clone(), { name: best ? 'Boss' : rival ? rival.name : 'Sparring Bot', hit: best ? () => { const q = best.obj.position.clone(); q.y += best.centerY; damageBoss(best, Math.ceil(best.hpMax * 0.6), q, null, clock.elapsedTime, 0x9fe8ff); } : rival ? () => pvp.damage(rival, 999, clock.elapsedTime) : null });
+  // EVERYONE near you gets pulled into your domain: monsters, bosses and PvP players. The domain freezes and shatters
+  // them (the sparring robot only shows up when nobody is near). While it runs, nobody can attack: only the domain does.
+  const me = camera.getWorldPosition(new THREE.Vector3()), t = clock.elapsedTime;
+  const bosses = world.bosses.filter(b => !b.deadUntil && b.obj.visible && b.obj.position.distanceTo(me) - b.radius < DOMAIN_REACH);
+  const rivals = pvp.rivals.filter(r => !r.downUntil && r.g.visible && r.g.position.distanceTo(me) < DOMAIN_REACH);
+  const mons = world.critters.filter(c => !c.deadUntil && t - (c.seenAt ?? -9) < 1 && Math.hypot(c.px - me.x, c.pz - me.z) < DOMAIN_REACH && Math.abs(c.py - me.y) < 15);
+  mons.forEach(c => { c.deadUntil = t + DOMAIN_LENGTH + 5; });   // (pulled into the domain: gone from the world while it runs)
+  const targets = [...bosses.map(b => standIn(b.obj)), ...rivals.map(r => standIn(r.gor)), ...mons.slice(0, 6).map(c => monsterStandIn(c))].slice(0, 6);
+  const names = [bosses.length ? (bosses.length > 1 ? bosses.length + ' Bosses' : 'Boss') : '', ...rivals.map(r => r.name), mons.length ? mons.length + (mons.length > 1 ? ' Monsters' : ' Monster') : ''].filter(Boolean);
+  domain.start(rig.position.clone(), { targets, name: names.length ? names.join(' + ') : 'Sparring Bot', hit: () => {
+    const t2 = clock.elapsedTime;
+    for (const b of bosses) if (!b.deadUntil) { const q = b.obj.position.clone(); q.y += b.centerY; damageBoss(b, Math.ceil(b.hpMax * 0.6), q, null, t2, 0x9fe8ff); }
+    for (const r of rivals) if (!r.downUntil) pvp.damage(r, 999, t2);
+    if (mons.length) { mons.forEach(c => { c.deadUntil = t2 + 40; }); rewardMonsters(mons, me, null); }
+  } });
+}
+const DOMAIN_REACH = 30;   // metres: everyone this close gets pulled into your domain
+// A copy of a real boss or player for the domain, with its own colours (so freezing it blue doesn't paint the real one)
+function standIn(obj) {
+  const saved = [];   // (three.js copies userData as text, which breaks on parts lists: take it off while copying)
+  obj.traverse(o => { saved.push([o, o.userData]); o.userData = {}; });
+  const g = obj.clone(true);
+  for (const [o, u] of saved) o.userData = u;
+  g.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); if (o.isSprite) o.visible = false; });
+  g.visible = true; g.userData = { standIn: true, keepGeo: true };
+  return g;
+}
+// A fresh little monster that looks like the one you caught
+function monsterStandIn(c) {
+  const build = { golem: buildGolem, wolf: buildWerewolf, kraken: buildKraken, dragon: buildSerpent }[c.kind] || buildGolem;
+  setLowDetail(true); const g = build(); setLowDetail(false);
+  if (build === buildSerpent) g.remove(g.children[0]);   // (no water disc)
+  g.userData.update?.(0.7);
+  g.traverse(o => { if (o.material) o.material = Array.isArray(o.material) ? o.material.map(m => m.clone()) : o.material.clone(); });
+  g.userData = { standIn: true };
+  return g;
 }
 if (params.has('domain')) setTimeout(() => { const p = world.spawnPoint(); domain.start(new THREE.Vector3(p.x, p.y, p.z), { speed: +(params.get('domainspeed') || 1), from: +(params.get('domainat') || 0) }); }, 300);
 // The Domain as a video (game.html?domainplayer): Play / Pause, a slider to jump to any moment, and Replay.
