@@ -1375,6 +1375,7 @@ function drawSettings() {
     g.fillStyle = vrShop ? '#ff9ad8' : '#9ad8ff'; g.font = 'bold 36px sans-serif'; g.textAlign = 'center'; g.fillText(vrShop ? 'Style Shop  💎 ' + (save.gems || 0) : 'Settings (Y closes)', 256, 50);
     g.textAlign = 'left';   // (the title is centred; the rows start at the left)
     settingsRows().forEach((r, i) => { if (!r) return; g.fillStyle = resetAsk ? (i === 3 ? '#a02030' : i === 1 ? '#2a6a3a' : '#3a1a24') : r.startsWith('Reset') ? '#5a1a24' : i === 3 && !vrShop ? '#2a4a7a' : '#1e3658'; g.fillRect(24, 76 + i * 78, 464, 64); g.fillStyle = '#fff'; fitText(g, r, 40, 118 + i * 78, 430, 30, 'bold'); });
+    if (panelHover >= 0 && settingsRows()[panelHover]) { g.strokeStyle = '#ffffff'; g.lineWidth = 5; g.strokeRect(22, 74 + panelHover * 78, 468, 68); g.fillStyle = '#ffffff22'; g.fillRect(24, 76 + panelHover * 78, 464, 64); }   // the row your pointer is on
     vrPanelTex.needsUpdate = true;
   }
 }
@@ -1383,9 +1384,23 @@ const vrPanelTex = new THREE.CanvasTexture(vrPanelCanvas); vrPanelTex.colorSpace
 const vrPanel = new THREE.Mesh(new THREE.PlaneGeometry(0.64, 0.5), new THREE.MeshBasicMaterial({ map: vrPanelTex, transparent: true }));
 vrPanel.visible = false;
 let yWasDown = false, panelTouch = -1;
+// Menu pointer lines (one per hand)
+const _ray = new THREE.Raycaster(), _rayO = new THREE.Vector3(), _rayD = new THREE.Vector3(), _rayE = new THREE.Vector3();
+const menuLines = [], menuTrigWas = [false, false];
+let panelHover = -1, lastHover = -1;
+function menuLine(k) {
+  if (menuLines[k]) return menuLines[k];
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(6, 3));
+  const L = new THREE.Line(g, new THREE.LineBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.85 }));
+  L.frustumCulled = false; L.visible = false;
+  const dot = new THREE.Mesh(new THREE.SphereGeometry(0.008, 8, 6), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+  L.userData.dot = dot; L.add(dot); dot.matrixAutoUpdate = true;
+  scene.add(L); menuLines[k] = L; return L;
+}
+function hideMenuLines() { menuLines.forEach(L => L && (L.visible = false)); panelHover = lastHover = -1; }
 const _pl = new THREE.Vector3();
 function updateSettingsVR() {
-  if (!renderer.xr.isPresenting) return;
+  if (!renderer.xr.isPresenting) { if (lastHover !== -1 || menuLines.some(L => L?.visible)) hideMenuLines(); return; }
   const left = hands.find(h => h.side === 'left' && h.src), lb = left?.src?.gamepad?.buttons || [];
   // Y, or the '3 lines' menu button on the left controller (when the headset lets the game see it: it isn't one of the usual buttons, so any extra button counts)
   const y = !!lb[5]?.pressed || lb.some((b, n) => n !== 0 && n !== 1 && n !== 3 && n !== 4 && n !== 5 && b?.pressed);
@@ -1404,7 +1419,7 @@ function updateSettingsVR() {
     }
   }
   yWasDown = y;
-  if (!vrPanel.visible) return;
+  if (!vrPanel.visible) { hideMenuLines(); return; }
   const right = hands.find(h => h.side === 'right' && h.src);
   let row = -1;
   if (right) {   // which row is the right hand touching?
@@ -1413,6 +1428,29 @@ function updateSettingsVR() {
   }
   if (row >= 0 && row !== panelTouch) { settingsAction(row); buzz(right, 0.5, 40); }
   panelTouch = row;
+  // Pointer: a thin white line from each controller. The row it points at lights up; pull that hand's trigger to pick it.
+  panelHover = -1;
+  let pick = null;
+  hands.forEach((h, k) => {
+    const L = menuLine(k);
+    if (!h.src) { L.visible = false; return; }
+    h.ctrl.getWorldPosition(_rayO); h.ctrl.getWorldDirection(_rayD).negate();
+    _ray.set(_rayO, _rayD); _ray.far = 3;
+    const hit = _ray.intersectObject(vrPanel, false)[0];
+    let r = -1;
+    if (hit?.uv) { const py = (1 - hit.uv.y) * 400; const n = Math.floor((py - 76) / 78); if (n >= 0 && n < 4 && (py - 76) % 78 < 64 && settingsRows()[n]) r = n; }
+    _rayE.copy(_rayO).addScaledVector(_rayD, hit ? hit.distance : 1.2);
+    L.geometry.attributes.position.setXYZ(0, _rayO.x, _rayO.y, _rayO.z); L.geometry.attributes.position.setXYZ(1, _rayE.x, _rayE.y, _rayE.z);
+    L.geometry.attributes.position.needsUpdate = true; L.geometry.computeBoundingSphere();
+    L.userData.dot.position.copy(_rayE); L.userData.dot.visible = !!hit;
+    L.visible = true;
+    if (r >= 0) panelHover = r;
+    const t = !!h.src.gamepad?.buttons?.[0]?.pressed;
+    if (t && !menuTrigWas[k] && r >= 0) pick = [r, h];
+    menuTrigWas[k] = t;
+  });
+  if (panelHover !== lastHover) { lastHover = panelHover; drawSettings(); if (panelHover >= 0) buzz(hands.find(h => h.src), 0.15, 15); }
+  if (pick) { settingsAction(pick[0]); buzz(pick[1], 0.6, 40); beep(700, 0.05, 'triangle', 0.05); }
 }
 // Comfort vignette: dark edges when you're flung fast or sailing quickly (VR only).
 const vignette = new THREE.Mesh(new THREE.RingGeometry(0.16, 0.6, 32), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false }));
@@ -2497,7 +2535,8 @@ function pollMoveButtons() {
   // Ultimate: both triggers + hands pushed together
   const together = r && l && r.mesh.position.distanceTo(l.mesh.position) < 0.28;
   if (rt && lt) handState.right.used = handState.left.used = true;   // (going for the hand sign: no plain blast when you let go)
-  if (rt && lt && together) {
+  if (vrPanel.visible) { handState.right.used = handState.left.used = true; endCharge(); }   // (menu open: the triggers pick menu rows, they don't shoot)
+  if (rt && lt && together && !vrPanel.visible) {
     endCharge();
     _mid.copy(r.mesh.position).add(l.mesh.position).multiplyScalar(0.5);
     camera.getWorldDirection(_cd);
@@ -2519,7 +2558,7 @@ function pollMoveButtons() {
     if (t && !s.tWas) s.downAt = now;
     // Charge attack: hold grip + trigger on EITHER hand (a moment, so a quick tap is still a normal blast), then PUNCH forward as you let go
     const free = !charge.h || charge.h === h;   // (one charge at a time)
-    if (free && t && g && !(rt && lt && together) && (charge.t > 0 || now - s.downAt > 250)) { s.used = true; charge.h = h; stepCharge(dt, h.mesh.position, h); }
+    if (free && t && g && !vrPanel.visible && !(rt && lt && together) && (charge.t > 0 || now - s.downAt > 250)) { s.used = true; charge.h = h; stepCharge(dt, h.mesh.position, h); }
     else if (charge.t > 0 && charge.h === h) {
       const push = Math.max(...s.pushes.map(p => p[1]));
       if (charge.t >= CHARGE_TIME && push > 0.6) {   // launched with a punch: it flies the way your hand was moving
