@@ -280,7 +280,6 @@ const hands = [0, 1].map(i => {
   grip.addEventListener('disconnected', () => { h.src = null; });
   // Right trigger: use your fruit power. (The left trigger no longer changes your fur colour: Kace didn't want that.)
   // (Attacks are read every frame in pollMoveButtons: tap the trigger, charge with grip + trigger, or make the hand sign.)
-  ctrl.addEventListener('squeezestart', () => { if (h.side === 'left') drinkPotion(); });   // left grip: drink a potion
   return h;
 });
 // Fur colours, plus the design sheet's four special glowing furs at the end
@@ -638,7 +637,7 @@ function buyItem(i) {
     save.coins -= it.price;
     if (i === 0) save.potions = (save.potions || 0) + 1; else save.turbo = true;
     store(); coinSound();
-    msg = i === 0 ? 'Bought a Health Potion! ' + (renderer.xr.isPresenting ? 'Left grip' : 'Q') + ' drinks it' : 'Turbo Sail! Your boats are 25% faster';
+    msg = i === 0 ? 'Bought a Health Potion! ' + (renderer.xr.isPresenting ? 'Pressing the left stick in' : 'Q') + ' drinks it' : 'Turbo Sail! Your boats are 25% faster';
     updateShopButtonTags();
   }
   hint = msg; hintAt = performance.now(); drawWrist();
@@ -866,7 +865,7 @@ const TUT = [
     done: () => tutFrom && rig.position.distanceTo(tutFrom) > 8 },
   { lap: 'Get your fruit power: press E at the red button on the fruit wheel, then press E by your fruit to eat it', vr: 'Get your fruit power: touch the red button on the wheel, then grab your fruit and bring it to your mouth',
     done: () => save.fruit !== null && !spin },
-  { lap: 'Click to blast with your fruit!', vr: 'Pull the right trigger to blast with your fruit!', done: () => tutShot },
+  { lap: 'Click to blast with your fruit!', vr: 'Pull either trigger to blast with your fruit!', done: () => tutShot },
   { lap: 'Get a quest: walk to the Quest Board and press E', vr: 'Get a quest: touch the Quest Board', done: () => !!save.quest },
   { lap: 'Visit the Chip Shop: potions heal you, Turbo Sail makes boats faster', vr: 'Visit the Chip Shop: potions heal you, Turbo Sail makes boats faster',
     done: () => world.keySpots?.shop && Math.hypot(rig.position.x - world.keySpots.shop.x, rig.position.z - world.keySpots.shop.z) < 10 },
@@ -1314,7 +1313,7 @@ function drawSettings() {
       '<div class="card quick"><h3>🐒 Your monkey <span class="me">Lv ' + save.level + ' · ' + (myFruit() || 'no fruit yet') + ' · 🪙 ' + save.coins + ' · 💎 ' + (save.gems || 0) + '</span></h3>' +
         '<div class="qrow"><button id="qTown">🏠 Back to town <small>R</small></button><button id="qMap">🌀 Next map <small>P</small></button><button id="qShop">🛍️ Style Shop</button><button id="qHelp">❓ How to play</button></div>' +
         (helpOpen ? '<div class="howto"><div><b>Computer</b><br>Click the game, then move the mouse to look<br><b>W A S D</b> walk · <b>Shift</b> run · <b>Space</b> jump<br><b>F</b> fly (Space up, C down)<br><b>J</b> gorilla arms: move the mouse down to slap the ground and push off<br><b>Click</b> blast · <b>hold the click</b> to charge move 2 · <b>3</b> hand sign ultimate · <b>4</b> Ice Realm (Cosmo Fruit)<br><b>E</b> use things: the fruit wheel, the Quest Board, the Style Shop<br><b>R</b> back to town · <b>P</b> next map · <b>M</b> this menu · <b>Esc</b> free the mouse</div>' +
-          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap right trigger</b> blast · <b>Hold right grip + trigger</b>, then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate · <b>A</b> jump<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
+          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap either trigger</b> blast from that hand · <b>Hold grip + trigger</b> (either hand), then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate · <b>A</b> jump · <b>Left stick press</b> potion<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
           '<div><b>How to get strong</b><br>Spin the wheel for a fruit power (first spin free) · beat monsters and bosses for coins, gems and XP · do quests from the Quest Board · open the Daily Chest every day · buy boats to sail to other islands</div></div>' : '') +
       '</div>' +
       '<div class="card"><h3>🖥️ Screen</h3>' +
@@ -2431,15 +2430,17 @@ function updateMoveBar() {
 }
 let wristCooling = false;
 // How you attack (Kace's design):
-//  Move 1: tap the right trigger (laptop: click).
-//  Move 2, a CHARGE attack: hold the right grip AND the right trigger until your hand glows fully, then let go (laptop: hold the click).
+//  Move 1: tap either trigger: it fires from that hand (laptop: click).
+//  Move 2, a CHARGE attack: hold the grip AND the trigger on either hand until your hand glows fully, then let go (laptop: hold the click).
 //  Move 3, the ULTIMATE: hold BOTH triggers and push your hands together into a hand sign until the ring fills (laptop: 3 makes the sign).
 //  (The A button still does move 3 too, as a backup.)
 const CHARGE_TIME = 0.7, SIGN_TIME = 0.6;
 const charge = { t: 0, glow: null, lastTick: 0 }, sign = { t: 0, glow: null, ring: null, fired: false, pc: 0 };
-let aWasDown = false, xWasDown = false, rtWas = false, trigUsed = false, pollAt = 0;
-const handVel = new THREE.Vector3(), _hv = new THREE.Vector3(); let handLast = null;
-const pushes = []; let rtDownAt = 0;
+let aWasDown = false, xWasDown = false, potWas = false, pollAt = 0;
+const _hv = new THREE.Vector3();
+// Each hand keeps its own trigger memory, speed and punch history, so BOTH hands can attack
+const newHandState = () => ({ tWas: false, used: false, downAt: 0, vel: new THREE.Vector3(), last: null, pushes: [] });
+const handState = { right: newHandState(), left: newHandState() };
 const _mid = new THREE.Vector3(), _cd = new THREE.Vector3();
 function chargeGlow() {
   if (!charge.glow) { charge.glow = glowSprite(0xffd040, 0.3); charge.glow.renderOrder = 5; scene.add(charge.glow); }
@@ -2465,7 +2466,7 @@ function stepCharge(dt, handPos, h) {
   if (performance.now() - charge.lastTick > 110 && !full) { beep(300 + k * 500, 0.06, 'triangle', 0.05); buzz(h, 0.15 + k * 0.4, 25); charge.lastTick = performance.now(); }
   if (full && was < CHARGE_TIME) { beep(1100, 0.12, 'sine', 0.1); buzz(h, 0.9, 60); }
 }
-function endCharge() { charge.t = 0; if (charge.glow) charge.glow.visible = false; }
+function endCharge() { charge.t = 0; charge.h = null; if (charge.glow) charge.glow.visible = false; }
 // Each frame: the hand sign's glowing ring fills up between your hands, then the ultimate fires
 function stepSign(dt, mid, look) {
   sign.t += dt;
@@ -2492,45 +2493,55 @@ function pollMoveButtons() {
   if (!renderer.xr.isPresenting) { pollLaptopAttacks(dt); return; }
   const r = hands.find(h => h.side === 'right' && h.src), l = hands.find(h => h.side === 'left' && h.src);
   const btn = (h, n) => !!h?.src?.gamepad?.buttons?.[n]?.pressed;
-  const rt = btn(r, 0), rg = btn(r, 1), lt = btn(l, 0);
+  const rt = btn(r, 0), lt = btn(l, 0);
   // Ultimate: both triggers + hands pushed together
   const together = r && l && r.mesh.position.distanceTo(l.mesh.position) < 0.28;
-  if (rt && lt) trigUsed = true;   // (going for the hand sign: no plain blast when you let go)
+  if (rt && lt) handState.right.used = handState.left.used = true;   // (going for the hand sign: no plain blast when you let go)
   if (rt && lt && together) {
     endCharge();
     _mid.copy(r.mesh.position).add(l.mesh.position).multiplyScalar(0.5);
     camera.getWorldDirection(_cd);
     stepSign(dt, _mid, _cd.clone());
   } else { const f = sign.fired && rt && lt; endSign(); sign.fired = f; }   // (no second ultimate until you let go of the triggers)
-  // How fast your right hand is moving (measured on your body, so walking doesn't count), smoothed over a few frames
-  if (r && dt > 0) {
-    if (handLast) _hv.copy(r.grip.position).sub(handLast).divideScalar(dt).applyQuaternion(rig.quaternion);
-    handVel.lerp(_hv, 0.5);
-    (handLast ??= new THREE.Vector3()).copy(r.grip.position);
-  }
-  // Remember the strongest forward punch of the last third of a second (so it still counts if you let go a moment late)
   camera.getWorldDirection(_cd);
-  pushes.push([now, handVel.dot(_cd)]); while (pushes.length && now - pushes[0][0] > 330) pushes.shift();
-  if (rt && !rtWas) rtDownAt = now;
-  // Charge attack: hold the right grip + trigger (a moment, so a quick tap is still a normal blast), then PUNCH forward as you let go
-  if (r && rt && rg && !(lt && together) && (charge.t > 0 || now - rtDownAt > 250)) { trigUsed = true; stepCharge(dt, r.mesh.position, r); }
-  else if (charge.t > 0) {
-    const push = Math.max(...pushes.map(p => p[1]));
-    if (charge.t >= CHARGE_TIME && push > 0.6) {   // launched with a punch: it flies the way your hand was moving
-      const dir = handVel.clone().normalize();
-      useMove(1, r.mesh.position.clone().addScaledVector(dir, 0.3), dir, r);
-    } else if (charge.t >= CHARGE_TIME) { hint = 'Push your hand forward as you let go to launch it!'; hintAt = performance.now(); drawWrist(); beep(160, 0.12, 'triangle', 0.06); }
-    else { hint = 'Hold the grip and trigger longer to charge!'; hintAt = performance.now(); drawWrist(); }
-    endCharge();
+  for (const h of [r, l]) {
+    if (!h) continue;
+    const s = handState[h.side];
+    // How fast this hand is moving (measured on your body, so walking doesn't count), smoothed over a few frames
+    if (dt > 0) {
+      if (s.last) _hv.copy(h.grip.position).sub(s.last).divideScalar(dt).applyQuaternion(rig.quaternion); else _hv.set(0, 0, 0);
+      s.vel.lerp(_hv, 0.5);
+      (s.last ??= new THREE.Vector3()).copy(h.grip.position);
+    }
+    // Remember the strongest forward punch of the last third of a second (so it still counts if you let go a moment late)
+    s.pushes.push([now, s.vel.dot(_cd)]); while (s.pushes.length && now - s.pushes[0][0] > 330) s.pushes.shift();
+    const t = btn(h, 0), g = btn(h, 1);
+    if (t && !s.tWas) s.downAt = now;
+    // Charge attack: hold grip + trigger on EITHER hand (a moment, so a quick tap is still a normal blast), then PUNCH forward as you let go
+    const free = !charge.h || charge.h === h;   // (one charge at a time)
+    if (free && t && g && !(rt && lt && together) && (charge.t > 0 || now - s.downAt > 250)) { s.used = true; charge.h = h; stepCharge(dt, h.mesh.position, h); }
+    else if (charge.t > 0 && charge.h === h) {
+      const push = Math.max(...s.pushes.map(p => p[1]));
+      if (charge.t >= CHARGE_TIME && push > 0.6) {   // launched with a punch: it flies the way your hand was moving
+        const dir = s.vel.clone().normalize();
+        useMove(1, h.mesh.position.clone().addScaledVector(dir, 0.3), dir, h);
+      } else if (charge.t >= CHARGE_TIME) { hint = 'Push your hand forward as you let go to launch it!'; hintAt = performance.now(); drawWrist(); beep(160, 0.12, 'triangle', 0.06); }
+      else { hint = 'Hold the grip and trigger longer to charge!'; hintAt = performance.now(); drawWrist(); }
+      endCharge();
+    }
+    // Tap the trigger (a quick tap, with or without the grip): move 1 from that hand
+    if (s.tWas && !t && !s.used) shoot(h);
+    if (!t) s.used = false;
+    s.tWas = t;
   }
-  // Tap the trigger (a quick tap, with or without the grip): move 1
-  if (rtWas && !rt && !trigUsed && r) shoot(r);
-  if (!rt) trigUsed = false;
-  rtWas = rt;
+  if (charge.t > 0 && !charge.h?.src) endCharge();   // (controller went to sleep mid-charge)
   const down = btn(r, 4);
   if (down && !aWasDown) vrJump();   // A: jump!
   const xDown = btn(l, 4);   // X on the left controller: the Ice Realm (Cosmo Fruit)
   if (xDown && !xWasDown) useDomain();
+  const pot = btn(l, 3);   // press the LEFT thumbstick in: drink a potion
+  if (pot && !potWas) drinkPotion();
+  potWas = pot;
   xWasDown = xDown;
   aWasDown = down;
 }
