@@ -100,9 +100,9 @@ import { COSMETICS, SLOTS, dress, bake } from './cosmetics.js';
 // ================= Settings =================
 const HAND_R = 0.06;   // hand size for touching things
 const BODY_DROP = 0.5; // the body sits this far below your head (low, like a gorilla: the ground is about where your hands hang, so you can slap it and push off)
-const SPEED = 1.1;     // fling power, like the real gorilla game: your swing speed x 1.1 (it was 10, which made every little step a huge jump: Kace couldn't walk normally)
-const MAX_FLING = 7;   // top speed (m/s) when you let go
-const MIN_FLING = 1.5; // a gentle push slower than this just lets go, no jump, so you can walk normally
+const SPEED = 1.8;     // fling power: your swing speed x 1.8 when you let go (10 made every step a huge jump; 1.1 felt too slow: Kace could barely move)
+const MAX_FLING = 13;  // top speed (m/s) when you let go
+const MIN_FLING = 0.5; // only a tiny nudge is ignored, so walking still feels smooth
 const GRAVITY = 9.8;
 const params = new URLSearchParams(location.search);
 
@@ -2090,10 +2090,11 @@ function updateEatFruit(t) {
   if (renderer.xr.isPresenting) {
     for (const h of hands) {
       const grip = !!h.src?.gamepad?.buttons?.[1]?.pressed;
-      if (!f.held && grip && h.mesh.position.distanceTo(f.g.position) < 0.3) { f.held = h; buzz(h, 0.5, 60); beep(500, 0.05); }
-      if (f.held === h && !grip) f.held = null;   // let go: it floats back
+      if (!f.held && h.src && h.mesh.position.distanceTo(f.g.position) < 0.45) { f.held = h; buzz(h, 0.5, 60); beep(500, 0.05); }   // just touch it to grab it (no button needed)
+      if (f.held === h && !h.src) f.held = null;
     }
   }
+  if (!f.held && f.g.position.distanceTo(_mouth) < 0.6) { eatNow(); return; }   // walked right into it with your face: that counts too!
   if (f.held) {
     f.g.position.lerp(f.held.mesh.position, 0.6);
     if (f.g.position.distanceTo(_mouth) < 0.22) { eatNow(); return; }
@@ -2160,7 +2161,7 @@ function setupGreenhouse() {
   sign.userData.set(); sign.position.set(0, H + 0.45, D / 2 + 0.05); g.add(sign);
   scene.add(g);
   g.updateMatrixWorld(true);
-  greenhouse = { g, hinge, door, open: !!save.greenhouseOpened, swing: save.greenhouseOpened ? 1 : 0, ped: ped.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.75, 0)) };
+  greenhouse = { g, hinge, door, open: !!save.greenhouseOpened, swing: save.greenhouseOpened ? 1 : 0, ped: ped.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.45, 0)) };
   if (save.greenhouseOpened && !save.cosmo) spawnEatFruit('cosmo', greenhouse.ped);   // opened before but not eaten yet
 }
 function greenhouseDoorPos() { return greenhouse.door.getWorldPosition(new THREE.Vector3()); }
@@ -2179,7 +2180,7 @@ function openGreenhouse() {
 }
 function updateGreenhouse(dt) {
   if (!greenhouse) return;
-  if (renderer.xr.isPresenting && !greenhouse.open) { const d = greenhouseDoorPos(); if (hands.some(h => h.src && h.mesh.position.distanceTo(d) < 0.8)) openGreenhouse(); }
+  if (renderer.xr.isPresenting && !greenhouse.open) { const d = greenhouseDoorPos(); if (hands.some(h => h.src && h.mesh.position.distanceTo(d) < 1) || camera.getWorldPosition(_mouth).distanceTo(d) < 2.2) openGreenhouse(); }   // touch the door, or just walk up to it
   if (greenhouse.open && greenhouse.swing < 1) { greenhouse.swing = Math.min(1, greenhouse.swing + dt * 1.5); greenhouse.hinge.rotation.y = -greenhouse.swing * 1.7; }
   else if (greenhouse.open) greenhouse.hinge.rotation.y = -1.7;
 }
@@ -2418,6 +2419,7 @@ const CHARGE_TIME = 0.7, SIGN_TIME = 0.6;
 const charge = { t: 0, glow: null, lastTick: 0 }, sign = { t: 0, glow: null, ring: null, fired: false, pc: 0 };
 let aWasDown = false, xWasDown = false, rtWas = false, trigUsed = false, pollAt = 0;
 const handVel = new THREE.Vector3(), _hv = new THREE.Vector3(); let handLast = null;
+const pushes = []; let rtDownAt = 0;
 const _mid = new THREE.Vector3(), _cd = new THREE.Vector3();
 function chargeGlow() {
   if (!charge.glow) { charge.glow = glowSprite(0xffd040, 0.3); charge.glow.renderOrder = 5; scene.add(charge.glow); }
@@ -2486,21 +2488,24 @@ function pollMoveButtons() {
     handVel.lerp(_hv, 0.5);
     (handLast ??= new THREE.Vector3()).copy(r.grip.position);
   }
-  // Charge attack: hold the right grip + trigger, then PUSH your hand forward and let go at the same time to launch it
-  if (r && rt && rg && !(lt && together)) { trigUsed = true; stepCharge(dt, r.mesh.position, r); }
+  // Remember the strongest forward punch of the last third of a second (so it still counts if you let go a moment late)
+  camera.getWorldDirection(_cd);
+  pushes.push([now, handVel.dot(_cd)]); while (pushes.length && now - pushes[0][0] > 330) pushes.shift();
+  if (rt && !rtWas) rtDownAt = now;
+  // Charge attack: hold the right grip + trigger (a moment, so a quick tap is still a normal blast), then PUNCH forward as you let go
+  if (r && rt && rg && !(lt && together) && (charge.t > 0 || now - rtDownAt > 250)) { trigUsed = true; stepCharge(dt, r.mesh.position, r); }
   else if (charge.t > 0) {
-    camera.getWorldDirection(_cd);
-    const push = handVel.dot(_cd);
-    if (charge.t >= CHARGE_TIME && push > 0.9) {   // launched with a punch: it flies the way your hand was moving
+    const push = Math.max(...pushes.map(p => p[1]));
+    if (charge.t >= CHARGE_TIME && push > 0.6) {   // launched with a punch: it flies the way your hand was moving
       const dir = handVel.clone().normalize();
       useMove(1, r.mesh.position.clone().addScaledVector(dir, 0.3), dir, r);
     } else if (charge.t >= CHARGE_TIME) { hint = 'Push your hand forward as you let go to launch it!'; hintAt = performance.now(); drawWrist(); beep(160, 0.12, 'triangle', 0.06); }
     else { hint = 'Hold the grip and trigger longer to charge!'; hintAt = performance.now(); drawWrist(); }
     endCharge();
   }
-  // Tap the trigger (no grip, no hand sign): move 1, when you let go
+  // Tap the trigger (a quick tap, with or without the grip): move 1
   if (rtWas && !rt && !trigUsed && r) shoot(r);
-  if (!rt && !rg) trigUsed = false;
+  if (!rt) trigUsed = false;
   rtWas = rt;
   const down = btn(r, 4);
   if (down && !aWasDown) vrMove(r, 2);   // A: move 3 (backup)
@@ -3253,7 +3258,7 @@ function keepBodyOut(dt) {
       pt.addScaledVector(_n, r - d);
       const into = velocity.dot(_n);
       if (into < 0) velocity.addScaledVector(_n, -into);
-      if (_n.y > 0.6) { velocity.x *= Math.max(0, 1 - 8 * dt); velocity.z *= Math.max(0, 1 - 8 * dt); }
+      if (_n.y > 0.6) { velocity.x *= Math.max(0, 1 - 3 * dt); velocity.z *= Math.max(0, 1 - 3 * dt); }   // (less ground friction: you keep your momentum, like Gorilla Tag)
     }
   }
 }
