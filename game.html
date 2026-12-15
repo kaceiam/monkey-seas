@@ -103,6 +103,7 @@ const BODY_DROP = 0.5; // the body sits this far below your head (low, like a go
 const SPEED = 1.8;     // fling power: your swing speed x 1.8 when you let go (10 made every step a huge jump; 1.1 felt too slow: Kace could barely move)
 const MAX_FLING = 13;  // top speed (m/s) when you let go
 const MIN_FLING = 0.5; // only a tiny nudge is ignored, so walking still feels smooth
+const VR_SIZE = 1.5;   // in VR you are 1.5x your real size, with your eyes higher above the ground (Kace felt tiny next to the grass)
 const GRAVITY = 9.8;
 const params = new URLSearchParams(location.search);
 
@@ -111,6 +112,8 @@ const SAVE_KEY = 'monkeySeasSave';
 const save = { fruit: null, coins: 0, boats: [], map: 0, level: 1, xp: 0, trophies: 0, quest: null, mastery: 0, potions: 0, turbo: false, tough: 0, tutDone: false, dailyDay: '', streak: 0, secrets: [], stats: {}, set: { sfx: 1, vignette: true, seated: false, shadows: true, vivid: true, glow: true }, fish: [], awakened: false };
 save.gems ||= 0; save.owned ||= []; save.wear ||= {};   // Gems 💎 and cosmetics (cosmetics.js)
 try { Object.assign(save, JSON.parse(localStorage.getItem(SAVE_KEY) || '{}')); } catch (e) {}
+// One-time reset for the public launch (Kace asked): the Greenhouse and its Cosmo Fruit are ready to be found again
+if (save.ghReset !== 1) { save.ghReset = 1; save.greenhouseOpened = false; save.cosmo = false; try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 function store() { try { localStorage.setItem(SAVE_KEY, JSON.stringify(save)); } catch (e) {} }
 // Health: max goes up 20 per level. (Set up here so the wrist screen can show it from the start.)
 const maxHp = () => 100 + 20 * ((save.level || 1) - 1);
@@ -365,12 +368,14 @@ function drawWrist() {
 }
 // ================= Levels =================
 // Monsters and bosses give XP. Each level makes your fruit blasts 15% stronger. Saved with your coins.
-const xpNeed = level => 100 + (level - 1) * 60;
+const MAX_LEVEL = 30;
+const xpNeed = level => 40 + (level - 1) * 25;   // (easier than before: level 3 now takes about 105 XP instead of 260)
 const levelPower = () => 1 + 0.15 * (save.level - 1);
 function addXp(n, where) {
   save.xp += n;
   let up = false;
-  while (save.xp >= xpNeed(save.level)) { save.xp -= xpNeed(save.level); save.level++; up = true; }
+  while (save.level < MAX_LEVEL && save.xp >= xpNeed(save.level)) { save.xp -= xpNeed(save.level); save.level++; up = true; }
+  if (save.level >= MAX_LEVEL) save.xp = 0;
   if (up) hp = maxHp();   // leveling up fills your health
   store();
   if (up) {
@@ -1309,7 +1314,7 @@ function drawSettings() {
       '<div class="card quick"><h3>🐒 Your monkey <span class="me">Lv ' + save.level + ' · ' + (myFruit() || 'no fruit yet') + ' · 🪙 ' + save.coins + ' · 💎 ' + (save.gems || 0) + '</span></h3>' +
         '<div class="qrow"><button id="qTown">🏠 Back to town <small>R</small></button><button id="qMap">🌀 Next map <small>P</small></button><button id="qShop">🛍️ Style Shop</button><button id="qHelp">❓ How to play</button></div>' +
         (helpOpen ? '<div class="howto"><div><b>Computer</b><br>Click the game, then move the mouse to look<br><b>W A S D</b> walk · <b>Shift</b> run · <b>Space</b> jump<br><b>F</b> fly (Space up, C down)<br><b>J</b> gorilla arms: move the mouse down to slap the ground and push off<br><b>Click</b> blast · <b>hold the click</b> to charge move 2 · <b>3</b> hand sign ultimate · <b>4</b> Ice Realm (Cosmo Fruit)<br><b>E</b> use things: the fruit wheel, the Quest Board, the Style Shop<br><b>R</b> back to town · <b>P</b> next map · <b>M</b> this menu · <b>Esc</b> free the mouse</div>' +
-          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap right trigger</b> blast · <b>Hold right grip + trigger</b>, then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate (or <b>A</b>)<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
+          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap right trigger</b> blast · <b>Hold right grip + trigger</b>, then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate · <b>A</b> jump<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
           '<div><b>How to get strong</b><br>Spin the wheel for a fruit power (first spin free) · beat monsters and bosses for coins, gems and XP · do quests from the Quest Board · open the Daily Chest every day · buy boats to sail to other islands</div></div>' : '') +
       '</div>' +
       '<div class="card"><h3>🖥️ Screen</h3>' +
@@ -2072,7 +2077,7 @@ function spawnEatFruit(kind = 'wheel', at = null) {
 function eatNow() {
   const f = eatFruit; if (!f) return;
   scene.remove(f.g); eatFruit = null;
-  if (f.kind === 'cosmo') save.cosmo = true;
+  if (f.kind === 'cosmo') { save.cosmo = true; save.level = MAX_LEVEL; save.xp = 0; hp = maxHp(); }   // the greenhouse fruit also makes you MAX LEVEL, so every move is unlocked
   else { save.fruit = save.pendingFruit; save.pendingFruit = null; }
   store();
   spinDoneAt = performance.now();   // (so the same press doesn't spin the wheel again)
@@ -2237,16 +2242,23 @@ const moveReadyAt = [0, 0, 0];
 const nowS = () => performance.now() / 1000;   // seconds (works even before the game clock starts)
 const moveName = i => (MOVE_NAMES[myFruit()] || ['Blast', 'Big Blast', 'Blast Ring'])[i];
 // One ball. scale makes it bigger; mult is how much extra damage it does.
-function fireBall(pos, dir, p, h, scale = 1, mult = 1, life = 1.6) {
+const CHARGE_RING = new THREE.TorusGeometry(1, 0.12, 6, 20);   // (one shared ring shape for every charged blast)
+function fireBall(pos, dir, p, h, scale = 1, mult = 1, life = 1.6, charged = false) {
   const r = p.size * scale;
   const awake = save.awakened && p !== CANNON;   // awakened fruit: brighter colour, bigger glow, a gold halo
   const col = awake ? new THREE.Color(p.color).lerp(new THREE.Color(0xffffff), 0.3).getHex() : p.color;
-  const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshBasicMaterial({ color: col }));
-  ball.add(glowSprite(col, r * (awake ? 9 : 6)));
+  const ball = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), new THREE.MeshBasicMaterial({ color: charged ? 0xffffff : col }));   // charged: a white-hot core
+  ball.add(glowSprite(col, r * (charged ? 11 : awake ? 9 : 6)));
+  let ring = null;
+  if (charged) {   // ...a second glow and a spinning ring in your fruit's colour
+    ball.add(glowSprite(0xffffff, r * 4));
+    ring = new THREE.Mesh(CHARGE_RING, new THREE.MeshBasicMaterial({ color: col, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false }));
+    ring.scale.setScalar(r * 2.4); ring.lookAt(dir); ball.add(ring);
+  }
   if (awake) ball.add(glowSprite(0xffd040, r * 4));
   ball.position.copy(pos);
   scene.add(ball);
-  blasts.push({ ball, vel: dir.clone().multiplyScalar(p.speed * (scale > 1.5 ? 0.8 : 1)), life, p, h, r, mult });
+  blasts.push({ ball, vel: dir.clone().multiplyScalar(p.speed * (charged ? 1.25 : scale > 1.5 ? 0.8 : 1)), life, p, h, r, mult, ring });
 }
 // Move 3 is different for every fruit.
 function specialMove(pos, dir, p, h) {
@@ -2345,7 +2357,7 @@ function useMove(i, pos, dir, h, p = myPower()) {
   moveReadyAt[i] = now + MOVES[i].cd;
   tutShot = true;
   if (i === 0) { fireBall(pos, dir, p, h); beep(myFruit() === 'Lightning Fruit' ? 1600 : 300, 0.12, 'sawtooth', 0.08); buzz(h, 0.6, 50); }
-  if (i === 1) { fireBall(pos, dir, p, h, 2.5, 3); beep(110, 0.35, 'sawtooth', 0.12); buzz(h, 1, 140); }
+  if (i === 1) { fireBall(pos, dir, p, h, 1.2, 3, 1.6, true); beep(180, 0.25, 'sawtooth', 0.12); beep(900, 0.15, 'square', 0.05); buzz(h, 1, 140); }   // charge attack: like move 1 (fast), 3x the damage, a different look
   if (i === 2) { specialMove(pos, dir, p, h); for (const hh of hands) buzz(hh, 1, 200); }
   sparkle(pos, p.color, i ? 14 : 5, i ? 0.8 : 0.3);
   if (i < 2) castFx(pos, dir, p, i === 1);
@@ -2508,11 +2520,22 @@ function pollMoveButtons() {
   if (!rt) trigUsed = false;
   rtWas = rt;
   const down = btn(r, 4);
-  if (down && !aWasDown) vrMove(r, 2);   // A: move 3 (backup)
+  if (down && !aWasDown) vrJump();   // A: jump!
   const xDown = btn(l, 4);   // X on the left controller: the Ice Realm (Cosmo Fruit)
   if (xDown && !xWasDown) useDomain();
   xWasDown = xDown;
   aWasDown = down;
+}
+// VR jump (A button): works when you're standing on something or holding the ground
+function vrJump() {
+  camera.getWorldPosition(_head);
+  const onGround = hands.some(h => h.touching) || sdf(_body.copy(_head).setY(_head.y - BODY_DROP * VR_SIZE)) < 0.6 || sdf(_body.copy(_head).setY(_head.y - 1.4)) < 0.4;
+  if (!onGround) return;
+  for (const h of hands) h.touching = false;
+  history.length = 0;
+  velocity.y = 6.5 * Math.sqrt(myPower()?.fling || 1);
+  beep(420, 0.08, 'triangle', 0.06); setTimeout(() => beep(620, 0.08, 'triangle', 0.05), 60);
+  for (const h of hands) buzz(h, 0.4, 40);
 }
 // Laptop: hold the click to charge move 2; 3 makes the hand sign for the ultimate
 const lapAtk = { down: false, at: 0 };
@@ -2759,6 +2782,7 @@ function updateBlasts(dt, t) {
     const b = blasts[i];
     if (!b?.p) { if (b) freeBlast(b.ball); blasts.splice(i, 1); continue; }   // (a blast with no fruit power can't do anything: throw it away instead of crashing)
     if (b.grav) b.vel.y -= b.grav * dt;   // meteors fall
+    if (b.ring) b.ring.rotation.z += dt * 18;   // the charged blast's ring spins
     _tPrev.copy(b.ball.position);
     b.ball.position.addScaledVector(b.vel, dt);
     if (b.p && b.p.color != null) trailEmit(_tPrev, b.ball.position, b.ball.material.color, b.r || b.p.size || 0.3);
@@ -3229,12 +3253,14 @@ function updateRoam(dt, t) {
 }
 renderer.xr.addEventListener('sessionstart', () => {
   orbit.enabled = false;
+  rig.scale.setScalar(VR_SIZE);   // a big gorilla: everything you see and reach is bigger, so you tower over the grass
   camera.position.set(0, 1.6, 0);
   camera.rotation.set(0, 0, 0);
   respawn(); applyLook();   // (VR brightness)
 });
 renderer.xr.addEventListener('sessionend', () => {
   orbit.enabled = true;
+  rig.scale.setScalar(1);
   rig.position.set(0, 0, 0);
   rig.rotation.set(0, 0, 0);
   if (roam.on) startRoam(); else computerView(); applyLook();
@@ -3249,7 +3275,7 @@ let turnReady = true;
 function keepBodyOut(dt) {
   rig.updateMatrixWorld(true);
   camera.getWorldPosition(_head);
-  _body.copy(_head).y -= save.set?.seated ? 0.3 : BODY_DROP;   // seated mode: a shorter gap so you feel just as tall
+  _body.copy(_head).y -= (save.set?.seated ? 0.3 : BODY_DROP) * rig.scale.y;   // seated mode: a shorter gap so you feel just as tall. (Bigger in VR = your eyes sit higher above the ground.)
   for (const [pt, r] of [[_body, 0.25], [_head, 0.2]]) {
     const d = sdf(pt);
     if (d < r) {
