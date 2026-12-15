@@ -2077,7 +2077,10 @@ function spawnEatFruit(kind = 'wheel', at = null) {
 function eatNow() {
   const f = eatFruit; if (!f) return;
   scene.remove(f.g); eatFruit = null;
-  if (f.kind === 'cosmo') { save.cosmo = true; save.level = MAX_LEVEL; save.xp = 0; hp = maxHp(); }   // the greenhouse fruit also makes you MAX LEVEL, so every move is unlocked
+  if (f.kind === 'cosmo') {   // the greenhouse fruit REPLACES your fruit, makes you MAX LEVEL (every move unlocked) and the Domain is ready right away
+    save.cosmo = true; save.fruit = null; save.pendingFruit = null; save.level = MAX_LEVEL; save.xp = 0; hp = maxHp();
+    domainReadyAt = 0; moveReadyAt.fill(0);
+  }
   else { save.fruit = save.pendingFruit; save.pendingFruit = null; }
   store();
   spinDoneAt = performance.now();   // (so the same press doesn't spin the wheel again)
@@ -2086,7 +2089,7 @@ function eatNow() {
   [0, 110, 220].forEach((ms, k) => setTimeout(() => { thump(0.12); beep(240 - k * 40, 0.06, 'square', 0.05); }, ms));   // munch munch munch
   setTimeout(() => { beep(523, 0.15); beep(784, 0.3, 'sine', 0.12); }, 380);
   for (const h of hands) buzz(h, 0.8, 150);
-  hint = 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
+  hint = f.kind === 'cosmo' ? 'COSMO FRUIT! You are MAX LEVEL. ' + (renderer.xr.isPresenting ? 'Press X' : 'Press 4') + ' for your Domain Expansion!' : 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
   showWheel(); applyPerks(); drawWrist();
 }
 function updateEatFruit(t) {
@@ -2098,6 +2101,11 @@ function updateEatFruit(t) {
       if (!f.held && h.src && h.mesh.position.distanceTo(f.g.position) < 0.45) { f.held = h; buzz(h, 0.5, 60); beep(500, 0.05); }   // just touch it to grab it (no button needed)
       if (f.held === h && !h.src) f.held = null;
     }
+  }
+  if (f.auto) {   // the greenhouse fruit flies straight to you and you gobble it up
+    f.g.position.lerp(_mouth, 0.07); f.g.rotation.y = t * 6;
+    if (f.g.position.distanceTo(_mouth) < 0.35) eatNow();
+    return;
   }
   if (!f.held && f.g.position.distanceTo(_mouth) < 0.6) { eatNow(); return; }   // walked right into it with your face: that counts too!
   if (f.held) {
@@ -2167,7 +2175,7 @@ function setupGreenhouse() {
   scene.add(g);
   g.updateMatrixWorld(true);
   greenhouse = { g, hinge, door, open: !!save.greenhouseOpened, swing: save.greenhouseOpened ? 1 : 0, ped: ped.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.45, 0)) };
-  if (save.greenhouseOpened && !save.cosmo) spawnEatFruit('cosmo', greenhouse.ped);   // opened before but not eaten yet
+  if (save.greenhouseOpened && !save.cosmo) { spawnEatFruit('cosmo', greenhouse.ped); eatFruit.auto = true; }   // opened before but not eaten yet
 }
 function greenhouseDoorPos() { return greenhouse.door.getWorldPosition(new THREE.Vector3()); }
 function nearGreenhouseDoor(p, r = 4) { return !!greenhouse && greenhouseDoorPos().distanceTo(p) < r; }
@@ -2177,9 +2185,9 @@ function openGreenhouse() {
   beep(330, 0.2, 'triangle', 0.08); setTimeout(() => beep(260, 0.25, 'triangle', 0.08), 150);   // creeeak
   if (!save.greenhouseOpened && !save.cosmo) {   // the first time ever: the special fruit is inside!
     save.greenhouseOpened = true; store();
-    spawnEatFruit('cosmo', greenhouse.ped);
+    spawnEatFruit('cosmo', greenhouse.ped); eatFruit.auto = true;   // it flies out to you and replaces your fruit
     sparkle(greenhouse.ped, 0xd060ff, 40, 1.2);
-    hint = 'You found the COSMO FRUIT! ' + (renderer.xr.isPresenting ? 'Grab it and eat it' : 'Press E by it to eat it') + ' for the Domain Expansion!';
+    hint = 'You found the COSMO FRUIT!';
   } else hint = 'The greenhouse is empty now';
   hintAt = performance.now(); drawWrist();
 }
