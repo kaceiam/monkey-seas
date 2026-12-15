@@ -20037,7 +20037,7 @@ for (const isl of MAP.name === 'Paradise Bay' ? ofTheme('starter') : []) {   // 
     }
     critterGroups.push({ isl, sets });
   }
-  const _ce = new THREE.Euler();
+  const _ce = new THREE.Euler(0, 0, 0, 'YXZ');   // (turn first, then lean forward/back and sideways from there)
   function updateCritters(t, cam) {
     for (const g of critterGroups) {
       const near = Math.hypot(cam.x - g.isl.x, cam.z - g.isl.z) < g.isl.R + CRITTER_VIEW;
@@ -20050,7 +20050,7 @@ for (const isl of MAP.name === 'Paradise Bay' ? ofTheme('starter') : []) {   // 
           c.deadUntil = 0;
           if (Math.abs(c.x - cam.x) > view || Math.abs(c.z - cam.z) > view) continue;
           const a = c.ph + t * c.sp;
-          const x = c.x + Math.cos(a) * c.wr, z = c.z + Math.sin(a) * c.wr * 0.7;
+          let x = c.x + Math.cos(a) * c.wr, z = c.z + Math.sin(a) * c.wr * 0.7;
           const f = ((a % 6.2832) + 6.2832) % 6.2832 / 6.2832 * 8, k0 = Math.floor(f) % 8;
           const gy = c.heights[k0] + (c.heights[(k0 + 1) % 8] - c.heights[k0]) * (f - Math.floor(f));
           const step = Math.abs(Math.sin(t * 6 * Math.abs(c.sp) + c.ph * 3));
@@ -20062,6 +20062,31 @@ for (const isl of MAP.name === 'Paradise Bay' ? ofTheme('starter') : []) {   // 
           const dir = Math.sign(c.sp);
           let yaw = Math.atan2(-Math.sin(a) * dir, Math.cos(a) * 0.7 * dir);
           if (c.kind === 'dragon') yaw -= Math.PI / 2;   // its head looks along x
+          // ATTACKING you (the game sets c.engagedAt, c.atkWind, c.atkHit and where you are, c.tx/c.tz):
+          // stop walking, turn to face you, rear back to wind up, then lunge in so the hit lands just as it reaches you, and back off
+          if (c.engagedAt !== undefined && t - c.engagedAt < 0.25) {
+            if (c.holdX === undefined) { c.holdX = x; c.holdZ = z; c.holdA = a; c.holdGy = gy; }
+            y += c.holdGy - gy;   // (stays at the height of the spot it stopped on)
+            x = c.holdX; z = c.holdZ;
+            const fx = c.tx - x, fz = c.tz - z, fl = Math.hypot(fx, fz) || 1;
+            yaw = Math.atan2(fx, fz) + (c.kind === 'dragon' ? -Math.PI / 2 : 0);
+            const hit = c.atkHit, wind = Math.max(0.2, hit - c.atkWind), go = hit - 0.12;
+            let rear = 0, lunge = 0;
+            if (t < go) rear = Math.min(1, Math.max(0, (t - c.atkWind) / (wind - 0.12)));        // winding up
+            else if (t < hit + 0.03) lunge = (t - go) / 0.15;                                     // LUNGE!
+            else lunge = Math.max(0, 1 - (t - hit - 0.03) / 0.35);                                // backing off
+            rear = rear * rear * (3 - 2 * rear); lunge = lunge * lunge * (3 - 2 * lunge);        // smooth
+            const reach = Math.min(Math.max(0.7, 1.1 * c.s), Math.max(0, fl - 0.7));   // how far it lunges (never right into your face)
+            x += fx / fl * reach * lunge; z += fz / fl * reach * lunge;
+            const shake = rear > 0.8 ? Math.sin(t * 45) * 0.05 : 0;   // trembling just before it strikes
+            let lean = 0;
+            if (c.kind === 'golem') { lean = -0.5 * rear + 0.7 * lunge; y += (0.45 * rear - 0.15 * lunge) * c.s; }   // rears up tall, then SLAMS down
+            else if (c.kind === 'wolf') { lean = -0.4 * rear + 0.35 * lunge; y += 0.45 * c.s * lunge * (rear > 0 ? 0 : 1); }   // crouches, then pounces
+            else if (c.kind === 'kraken') { lean = -0.3 * rear + 0.4 * lunge; roll += 0.6 * lunge * (c.ph > 3 ? 1 : -1); y += 0.3 * rear * c.s; }   // rises, then whips
+            else { lean = -0.35 * rear + 0.5 * lunge; y += 0.2 * rear * c.s; }   // dragons and the rest: rear back, then bite
+            if (c.kind === 'dragon') roll -= lean; else tilt += lean;
+            roll += shake;
+          } else if (c.holdX !== undefined) { c.ph = c.holdA - t * c.sp; c.holdX = undefined; }   // done: carry on walking from right here
           c.px = x; c.py = y; c.pz = z; c.seenAt = t;
           _ce.set(tilt, yaw, roll);
           tmpM.compose(tmpP.set(x, y, z), tmpQ.setFromEuler(_ce), tmpS.setScalar(c.s));

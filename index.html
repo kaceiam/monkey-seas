@@ -392,6 +392,55 @@ function setupHurt() {
   hurtFlash.position.z = -0.3; hurtFlash.renderOrder = 20; hurtFlash.visible = false; camera.add(hurtFlash);
 }
 const _hp = new THREE.Vector3(), _ap = new THREE.Vector3();
+// ================= Monster attack animations =================
+// Monsters don't just hurt you from where they stand: they turn to you, rear back (winding up), LUNGE in so the hit
+// lands as they reach you, then back off. Little monsters are moved in world.js (updateCritters); bosses here.
+const lastHits = new Map(), swooshed = new Map(), _bl = new THREE.Vector3();
+function growl(n) {   // a low growl when a monster starts winding up
+  const big = !!n.boss;
+  beep(big ? 60 : 95, big ? 0.5 : 0.3, 'sawtooth', big ? 0.07 : 0.045);
+  setTimeout(() => beep(big ? 50 : 80, 0.25, 'sawtooth', 0.04), 120);
+}
+function swoosh(n) {   // the whoosh of the lunge
+  beep(n.boss ? 300 : 520, 0.12, 'triangle', 0.05); setTimeout(() => beep(n.boss ? 180 : 300, 0.1, 'triangle', 0.04), 50);
+}
+function animateAttack(n, t, hitAt) {
+  const last = lastHits.get(n.key) ?? -99;
+  const recovering = t - last < 0.4;                         // just hit you: backing off
+  const hit = recovering ? last : hitAt, windFrom = hitAt - n.wind;
+  if (!recovering && t >= hit - 0.12 && swooshed.get(n.key) !== hit) { swooshed.set(n.key, hit); swoosh(n); }
+  if (n.c) {   // a little monster: world.js moves it
+    const c = n.c; c.engagedAt = t; c.atkHit = hit; c.atkWind = recovering ? last - n.wind : windFrom; c.tx = _hp.x; c.tz = _hp.z;
+    return;
+  }
+  // A boss: crouch and stretch up while winding up, then lunge toward you and slam down
+  const b = n.boss, o = b.obj;
+  if (b._s0 === undefined) { b._s0 = o.scale.x; b._rx0 = o.rotation.x; }
+  if (b._atkPos && o.position.distanceTo(b._atkPos) < 1e-4) o.position.sub(b._lungeOff);   // take last frame's lunge back off
+  let rear = 0, lunge = 0;
+  if (!recovering && t < hit - 0.12) rear = Math.min(1, Math.max(0, (t - windFrom) / Math.max(0.1, n.wind - 0.12)));
+  else if (!recovering) lunge = Math.min(1, (t - (hit - 0.12)) / 0.15);
+  else lunge = t < last + 0.03 ? 1 : Math.max(0, 1 - (t - last - 0.03) / 0.37);
+  rear = rear * rear * (3 - 2 * rear); lunge = lunge * lunge * (3 - 2 * lunge);
+  const s = b._s0;
+  o.scale.set(s * (1 - 0.06 * rear + 0.05 * lunge), s * (1 + 0.12 * rear - 0.1 * lunge), s * (1 - 0.06 * rear + 0.05 * lunge));   // squash and stretch
+  o.rotation.x = b._rx0 + (rear > 0.8 ? Math.sin(t * 40) * 0.03 : 0);   // trembles just before it strikes
+  _bl.set(_hp.x - o.position.x, 0, _hp.z - o.position.z);
+  const dist = _bl.length(), reach = Math.min(b.radius * 0.6, Math.max(0, dist - b.radius - 0.5));
+  b._lungeOff = (b._lungeOff || new THREE.Vector3()).copy(_bl.normalize()).multiplyScalar(reach * lunge);
+  b._lungeOff.y = b.radius * (0.35 * rear - 0.15 * lunge);   // rises up, then slams down
+  o.position.add(b._lungeOff);
+  b._atkPos = (b._atkPos || new THREE.Vector3()).copy(o.position);
+}
+// A boss you walked away from: put it back the way it was
+function settleBosses() {
+  for (const b of world.bosses) {
+    if (b._s0 === undefined || attackers.has(b)) continue;
+    if (b._atkPos && b.obj.position.distanceTo(b._atkPos) < 1e-4) b.obj.position.sub(b._lungeOff);
+    b.obj.scale.setScalar(b._s0); b.obj.rotation.x = b._rx0;
+    b._s0 = undefined; b._atkPos = null;
+  }
+}
 function attackerPos(a, out) { return a.boss ? out.copy(a.boss.obj.position).setY(a.boss.obj.position.y + a.boss.centerY) : out.set(a.c.px, a.c.py + 1 * a.c.s, a.c.pz); }
 function updateHealth(dt, t) {
   camera.getWorldPosition(_hp);
@@ -410,11 +459,13 @@ function updateHealth(dt, t) {
     }
   }
   for (const k of [...attackers.keys()]) if (!near.some(n => n.key === k)) attackers.delete(k);
+  settleBosses();
   warnGlows.forEach(s => s.visible = false);
   let gi = 0;
   for (const n of near) {
-    if (!attackers.has(n.key)) attackers.set(n.key, t + n.wind);
+    if (!attackers.has(n.key)) { attackers.set(n.key, t + n.wind); growl(n); }
     const hitAt = attackers.get(n.key), left = hitAt - t;
+    animateAttack(n, t, hitAt);   // the monster winds up and lunges at you (not just a number going down)
     if (left > 0 && left < n.wind && gi < warnGlows.length) {   // winding up: a red glow that grows
       const s = warnGlows[gi++], k = 1 - left / n.wind;
       attackerPos(n, s.position); s.position.y += n.boss ? n.boss.radius * 0.8 : 1.2;
@@ -422,6 +473,7 @@ function updateHealth(dt, t) {
     }
     if (left <= 0) {
       attackers.set(n.key, t + n.wind + 1);   // rest a second, then wind up again
+      lastHits.set(n.key, t);
       hurt(n.dmg, t);
     }
   }
