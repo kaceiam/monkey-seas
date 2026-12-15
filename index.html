@@ -100,7 +100,9 @@ import { COSMETICS, SLOTS, dress, bake } from './cosmetics.js';
 // ================= Settings =================
 const HAND_R = 0.06;   // hand size for touching things
 const BODY_DROP = 0.5; // the body sits this far below your head (low, like a gorilla: the ground is about where your hands hang, so you can slap it and push off)
-const SPEED = 10;      // fling power (1 = normal, 10 = super fast)
+const SPEED = 1.1;     // fling power, like the real gorilla game: your swing speed x 1.1 (it was 10, which made every little step a huge jump: Kace couldn't walk normally)
+const MAX_FLING = 7;   // top speed (m/s) when you let go
+const MIN_FLING = 1.5; // a gentle push slower than this just lets go, no jump, so you can walk normally
 const GRAVITY = 9.8;
 const params = new URLSearchParams(location.search);
 
@@ -805,7 +807,7 @@ let tutStep = save.tutDone ? -1 : 0, tutShot = false, tutFrom = null, tutShown =
 const TUT = [
   { lap: 'Walk around with W A S D (click the game first, move the mouse to look)', vr: 'Push the ground with your hands to move. Swing and let go to fling!',
     done: () => tutFrom && rig.position.distanceTo(tutFrom) > 8 },
-  { lap: 'Get your fruit power: walk to the red button on the fruit wheel and press E', vr: 'Get your fruit power: touch the red button on the fruit wheel',
+  { lap: 'Get your fruit power: press E at the red button on the fruit wheel, then press E by your fruit to eat it', vr: 'Get your fruit power: touch the red button on the wheel, then grab your fruit and bring it to your mouth',
     done: () => save.fruit !== null && !spin },
   { lap: 'Click to blast with your fruit!', vr: 'Pull the right trigger to blast with your fruit!', done: () => tutShot },
   { lap: 'Get a quest: walk to the Quest Board and press E', vr: 'Get a quest: touch the Quest Board', done: () => !!save.quest },
@@ -1255,7 +1257,7 @@ function drawSettings() {
       '<div class="card quick"><h3>🐒 Your monkey <span class="me">Lv ' + save.level + ' · ' + (myFruit() || 'no fruit yet') + ' · 🪙 ' + save.coins + ' · 💎 ' + (save.gems || 0) + '</span></h3>' +
         '<div class="qrow"><button id="qTown">🏠 Back to town <small>R</small></button><button id="qMap">🌀 Next map <small>P</small></button><button id="qShop">🛍️ Style Shop</button><button id="qHelp">❓ How to play</button></div>' +
         (helpOpen ? '<div class="howto"><div><b>Computer</b><br>Click the game, then move the mouse to look<br><b>W A S D</b> walk · <b>Shift</b> run · <b>Space</b> jump<br><b>F</b> fly (Space up, C down)<br><b>J</b> gorilla arms: move the mouse down to slap the ground and push off<br><b>Click</b> blast · <b>hold the click</b> to charge move 2 · <b>3</b> hand sign ultimate · <b>4</b> Ice Realm (Cosmo Fruit)<br><b>E</b> use things: the fruit wheel, the Quest Board, the Style Shop<br><b>R</b> back to town · <b>P</b> next map · <b>M</b> this menu · <b>Esc</b> free the mouse</div>' +
-          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap right trigger</b> blast · <b>Hold right grip + trigger</b>, let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate (or <b>A</b>)<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
+          '<div><b>VR headset</b><br>Push the ground with your hands to move, swing and let go to fling<br><b>Tap right trigger</b> blast · <b>Hold right grip + trigger</b>, then punch forward as you let go: charge attack · <b>Hold both triggers + push hands together</b>: hand sign ultimate (or <b>A</b>)<br>Spin the wheel, then grab your fruit and eat it for powers · The Greenhouse door hides a secret<br><b>X</b> Ice Realm (Cosmo Fruit) · <b>Y</b> or the <b>☰</b> button: settings<br>Touch things to use them: the wheel button, the Quest Board, the mirror gorilla</div>' +
           '<div><b>How to get strong</b><br>Spin the wheel for a fruit power (first spin free) · beat monsters and bosses for coins, gems and XP · do quests from the Quest Board · open the Daily Chest every day · buy boats to sail to other islands</div></div>' : '') +
       '</div>' +
       '<div class="card"><h3>🖥️ Screen</h3>' +
@@ -1954,6 +1956,11 @@ const SPIN_COST = 250;   // the first spin is free; after that a new spin costs 
 const segAngle = () => Math.PI * 2 / world.wheel.segments;
 function showWheel() {
   const w = world.wheel, vr = renderer.xr.isPresenting, rich = save.coins >= SPIN_COST;
+  if (save.pendingFruit != null) {   // spun but not eaten yet
+    w.disk.rotation.z = Math.PI / 2 - (save.pendingFruit + 0.5) * segAngle();
+    w.sign.userData.set('You got: ' + FRUITS[save.pendingFruit][0] + '!', vr ? 'Grab it and bring it to your mouth to eat it!' : 'Walk up to it and press E to eat it!');
+    return;
+  }
   if (save.fruit !== null) {
     w.disk.rotation.z = Math.PI / 2 - (save.fruit + 0.5) * segAngle();
     w.sign.userData.set('Your fruit: ' + FRUITS[save.fruit][0], 'Spin again for ' + SPIN_COST + ' coins' + (vr ? ': touch the button' : ': press E'));
@@ -1965,6 +1972,7 @@ function showWheel() {
 }
 function startSpin() {
   if (spin || performance.now() - spinDoneAt < 2500) return;   // (a short wait after a spin, so a hand resting on the button doesn't spin again)
+  if (eatFruit && eatFruit.kind === 'wheel') { hint = renderer.xr.isPresenting ? 'Eat your fruit first: grab it and bring it to your mouth!' : 'Eat your fruit first: walk up to it and press E!'; hintAt = performance.now(); spinDoneAt = performance.now(); drawWrist(); return; }
   if (save.fruit !== null) {
     if (save.coins < SPIN_COST) { hint = 'A new spin costs ' + SPIN_COST + ' coins: you need ' + (SPIN_COST - save.coins) + ' more'; hintAt = performance.now(); spinDoneAt = performance.now(); drawWrist(); beep(150, 0.3, 'square', 0.1); return; }
     save.coins -= SPIN_COST; store(); drawWrist();
@@ -1982,16 +1990,146 @@ function updateSpin(dt) {
   const seg = Math.floor(a / segAngle());
   if (seg !== spin.lastSeg) { spin.lastSeg = seg; beep(1200, 0.02, 'square', 0.05); }
   if (spin.vel <= 0) {
-    save.fruit = seg;
+    save.pendingFruit = seg;   // not yours yet: eat it first!
     store();
     spin = null; spinDoneAt = performance.now();
     showWheel();
-    w.sign.userData.set('You got: ' + FRUITS[save.fruit][0] + '!', renderer.xr.isPresenting ? 'Right trigger to use it!' : 'Click to use it!');
-    applyPerks();
+    spawnEatFruit();
     drawWrist();
     beep(523, 0.15); setTimeout(() => beep(659, 0.15), 150); setTimeout(() => beep(784, 0.3), 300);
     for (const h of hands) buzz(h, 1, 200);
   }
+}
+// ================= Eat your fruit =================
+// The wheel doesn't just give you powers: your fruit pops out and floats by the wheel. Grab it (VR: squeeze the grip
+// near it) and shove it in your mouth to eat it and get its powers. Laptop: walk up to it and press E.
+let eatFruit = null;   // { g, home, held, kind: 'wheel' | 'cosmo' }
+const _mouth = new THREE.Vector3();
+function spawnEatFruit(kind = 'wheel', at = null) {
+  if (eatFruit) { scene.remove(eatFruit.g); eatFruit = null; }
+  const name = kind === 'cosmo' ? 'Cosmo Fruit' : FRUITS[save.pendingFruit]?.[0];
+  if (!name) return;
+  const g = new THREE.Group();
+  g.add(fancyFruit(POWERS[name].color, 0.13, 1));
+  g.add(glowSprite(POWERS[name].color, 0.7));
+  g.scale.setScalar(0.9);
+  const home = at ? at.clone() : world.wheel.button.position.clone().add(new THREE.Vector3(0, 0.9, 0));
+  g.position.copy(home); scene.add(g);
+  eatFruit = { g, home, held: null, kind, name };
+}
+function eatNow() {
+  const f = eatFruit; if (!f) return;
+  scene.remove(f.g); eatFruit = null;
+  if (f.kind === 'cosmo') save.cosmo = true;
+  else { save.fruit = save.pendingFruit; save.pendingFruit = null; }
+  store();
+  spinDoneAt = performance.now();   // (so the same press doesn't spin the wheel again)
+  camera.getWorldPosition(_mouth);
+  sparkle(_mouth, POWERS[f.name].color, 30, 0.6);
+  [0, 110, 220].forEach((ms, k) => setTimeout(() => { thump(0.12); beep(240 - k * 40, 0.06, 'square', 0.05); }, ms));   // munch munch munch
+  setTimeout(() => { beep(523, 0.15); beep(784, 0.3, 'sine', 0.12); }, 380);
+  for (const h of hands) buzz(h, 0.8, 150);
+  hint = 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
+  showWheel(); applyPerks(); drawWrist();
+}
+function updateEatFruit(t) {
+  const f = eatFruit; if (!f) return;
+  camera.getWorldPosition(_mouth); _mouth.y -= 0.1;   // your mouth is just below your eyes
+  if (renderer.xr.isPresenting) {
+    for (const h of hands) {
+      const grip = !!h.src?.gamepad?.buttons?.[1]?.pressed;
+      if (!f.held && grip && h.mesh.position.distanceTo(f.g.position) < 0.3) { f.held = h; buzz(h, 0.5, 60); beep(500, 0.05); }
+      if (f.held === h && !grip) f.held = null;   // let go: it floats back
+    }
+  }
+  if (f.held) {
+    f.g.position.lerp(f.held.mesh.position, 0.6);
+    if (f.g.position.distanceTo(_mouth) < 0.22) { eatNow(); return; }
+  } else {
+    f.g.position.lerp(_mouth.copy(f.home).y += Math.sin(t * 2) * 0.08, 0.1);   // floating by the wheel, bobbing a little
+  }
+  f.g.rotation.y = t * 1.5;
+}
+function nearEatFruit(p, r = 3) { return !!eatFruit && eatFruit.g.position.distanceTo(p) < r; }
+// ================= The Greenhouse =================
+// A little glass greenhouse in town. The FIRST time you open its door (touch it in VR, press E on the laptop),
+// the Cosmo Fruit is waiting inside: eat it to get the Domain Expansion (the Ice Realm). After that the door stays open.
+// (Only once per game save. "Only the first player in the whole world" would need online play, which isn't built yet.)
+let greenhouse = null;
+function setupGreenhouse() {
+  if (greenhouse) { scene.remove(greenhouse.g); greenhouse = null; }
+  if (eatFruit?.kind === 'cosmo') { scene.remove(eatFruit.g); eatFruit = null; }
+  const hub = world.islands.find(i => i.hub); if (!hub) return;
+  // Find an empty, flat spot in town for it (nothing built there, ground level all over), trying rings around the middle
+  let x = null, z = 0, y = 0;
+  const P = new THREE.Vector3(), base = world.height(hub.x, hub.z);
+  search: for (let rad = 18; rad <= 46; rad += 4) for (let k = 0; k < 24; k++) {
+    const a = k / 24 * Math.PI * 2, cx = hub.x + Math.cos(a) * rad, cz = hub.z + Math.sin(a) * rad, h0 = world.height(cx, cz);
+    if (Math.abs(h0 - base) > 1.5 || world.wheel.button.position.distanceTo(P.set(cx, h0, cz)) < 10) continue;
+    let ok = true;
+    for (let i = -1; ok && i <= 1; i++) for (let j = -1; ok && j <= 1; j++) {
+      const px = cx + i * 3.4, pz = cz + j * 3.8, h = world.height(px, pz);
+      if (Math.abs(h - h0) > 0.4) ok = false;
+      else for (const up of [1.5, 2.5, 3.5]) if (sdf(P.set(px, h + up, pz)) < 1.2) { ok = false; break; }
+    }
+    if (ok) { x = cx; z = cz; y = h0; break search; }
+  }
+  if (x === null) return;   // (no room on this map's town)
+  const g = new THREE.Group(); g.position.set(x, y, z);
+  g.rotation.y = Math.atan2(hub.x - x, hub.z - z);   // the door faces the middle of town
+  const frame = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
+  const glass = new THREE.MeshStandardMaterial({ color: 0x9ff0c0, transparent: true, opacity: 0.32, roughness: 0.1, depthWrite: false, side: THREE.DoubleSide });
+  const W = 4, D = 5, H = 2.6;
+  const walls = new THREE.Mesh(mergeGeometries([   // glass walls (with a gap at the front for the door) and a pointed glass roof
+    new THREE.PlaneGeometry(D, H).rotateY(Math.PI / 2).translate(-W / 2, H / 2, 0), new THREE.PlaneGeometry(D, H).rotateY(Math.PI / 2).translate(W / 2, H / 2, 0),
+    new THREE.PlaneGeometry(W, H).translate(0, H / 2, -D / 2),
+    new THREE.PlaneGeometry((W - 1.1) / 2, H).translate(-W / 2 + (W - 1.1) / 4, H / 2, D / 2), new THREE.PlaneGeometry((W - 1.1) / 2, H).translate(W / 2 - (W - 1.1) / 4, H / 2, D / 2),
+    new THREE.PlaneGeometry(D, 2.5).rotateY(Math.PI / 2).rotateZ(-0.65).translate(-W / 4, H + 0.6, 0), new THREE.PlaneGeometry(D, 2.5).rotateY(Math.PI / 2).rotateZ(0.65).translate(W / 4, H + 0.6, 0),
+  ]), glass);
+  g.add(walls);
+  const bars = [];   // white frame bars along the edges
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) bars.push(new THREE.BoxGeometry(0.12, H, 0.12).translate(sx * W / 2, H / 2, sz * D / 2));
+  for (const sz of [-1, 1]) bars.push(new THREE.BoxGeometry(W, 0.12, 0.12).translate(0, H, sz * D / 2));
+  bars.push(new THREE.BoxGeometry(0.12, 0.12, D).translate(0, H + 1.25, 0));
+  g.add(new THREE.Mesh(mergeGeometries(bars), frame));
+  // plants inside, and a glowing pedestal where the special fruit waits
+  const leafy = new THREE.MeshStandardMaterial({ color: 0x3aa050, flatShading: true });
+  const plants = []; for (let k = 0; k < 6; k++) plants.push(new THREE.IcosahedronGeometry(0.45, 0).translate((k % 2 ? 1 : -1) * 1.3, 0.45, -1.8 + Math.floor(k / 2) * 1.6));
+  g.add(new THREE.Mesh(mergeGeometries(plants), leafy));
+  const ped = new THREE.Mesh(new THREE.CylinderGeometry(0.4, 0.5, 1, 12), new THREE.MeshStandardMaterial({ color: 0xd8d0ff, emissive: 0x5030a0, emissiveIntensity: 0.6 }));
+  ped.position.set(0, 0.5, -0.6); g.add(ped);
+  // the door: hangs on a hinge on its left side so it can swing open
+  const hinge = new THREE.Group(); hinge.position.set(-0.55, 0, D / 2); g.add(hinge);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(1.1, 2.2, 0.08).translate(0.55, 1.1, 0), new THREE.MeshStandardMaterial({ color: 0x58c080, transparent: true, opacity: 0.75 }));
+  hinge.add(door);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.06, 8, 6), new THREE.MeshStandardMaterial({ color: 0xffd040, metalness: 0.6, roughness: 0.3 }));
+  knob.position.set(0.95, 1.1, 0.08); hinge.add(knob);
+  const sign = textSign(2.6, 0.6, (c, w, hh) => { c.fillStyle = '#1e5a34'; c.fillRect(0, 0, w, hh); c.fillStyle = '#e8ffd0'; c.font = 'bold 64px sans-serif'; c.textAlign = 'center'; c.fillText('GREENHOUSE', w / 2, hh * 0.72); });
+  sign.userData.set(); sign.position.set(0, H + 0.45, D / 2 + 0.05); g.add(sign);
+  scene.add(g);
+  g.updateMatrixWorld(true);
+  greenhouse = { g, hinge, door, open: !!save.greenhouseOpened, swing: save.greenhouseOpened ? 1 : 0, ped: ped.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(0, 0.75, 0)) };
+  if (save.greenhouseOpened && !save.cosmo) spawnEatFruit('cosmo', greenhouse.ped);   // opened before but not eaten yet
+}
+function greenhouseDoorPos() { return greenhouse.door.getWorldPosition(new THREE.Vector3()); }
+function nearGreenhouseDoor(p, r = 4) { return !!greenhouse && greenhouseDoorPos().distanceTo(p) < r; }
+function openGreenhouse() {
+  if (!greenhouse || greenhouse.open) return;
+  greenhouse.open = true;
+  beep(330, 0.2, 'triangle', 0.08); setTimeout(() => beep(260, 0.25, 'triangle', 0.08), 150);   // creeeak
+  if (!save.greenhouseOpened && !save.cosmo) {   // the first time ever: the special fruit is inside!
+    save.greenhouseOpened = true; store();
+    spawnEatFruit('cosmo', greenhouse.ped);
+    sparkle(greenhouse.ped, 0xd060ff, 40, 1.2);
+    hint = 'You found the COSMO FRUIT! ' + (renderer.xr.isPresenting ? 'Grab it and eat it' : 'Press E by it to eat it') + ' for the Domain Expansion!';
+  } else hint = 'The greenhouse is empty now';
+  hintAt = performance.now(); drawWrist();
+}
+function updateGreenhouse(dt) {
+  if (!greenhouse) return;
+  if (renderer.xr.isPresenting && !greenhouse.open) { const d = greenhouseDoorPos(); if (hands.some(h => h.src && h.mesh.position.distanceTo(d) < 0.8)) openGreenhouse(); }
+  if (greenhouse.open && greenhouse.swing < 1) { greenhouse.swing = Math.min(1, greenhouse.swing + dt * 1.5); greenhouse.hinge.rotation.y = -greenhouse.swing * 1.7; }
+  else if (greenhouse.open) greenhouse.hinge.rotation.y = -1.7;
 }
 function applyPerks() {
   const p = myPower();
@@ -2141,7 +2279,7 @@ function updateZaps(dt) {
 }
 // Use move i from a spot looking a direction. Returns true if it fired.
 function useMove(i, pos, dir, h, p = myPower()) {
-  if (!p) { hint = 'Spin the wheel first!'; hintAt = performance.now(); drawWrist(); return false; }
+  if (!p) { hint = eatFruit ? 'Eat your fruit first to get its powers!' : 'No powers yet: spin the fruit wheel and eat your fruit!'; hintAt = performance.now(); drawWrist(); return false; }
   const now = nowS();
   if (save.level < MOVES[i].level) {
     if (i) { hint = moveName(i) + ' unlocks at level ' + MOVES[i].level; hintAt = performance.now(); drawWrist(); beep(150, 0.15, 'square', 0.06); }
@@ -2227,6 +2365,7 @@ let wristCooling = false;
 const CHARGE_TIME = 0.7, SIGN_TIME = 0.6;
 const charge = { t: 0, glow: null, lastTick: 0 }, sign = { t: 0, glow: null, ring: null, fired: false, pc: 0 };
 let aWasDown = false, xWasDown = false, rtWas = false, trigUsed = false, pollAt = 0;
+const handVel = new THREE.Vector3(), _hv = new THREE.Vector3(); let handLast = null;
 const _mid = new THREE.Vector3(), _cd = new THREE.Vector3();
 function chargeGlow() {
   if (!charge.glow) { charge.glow = glowSprite(0xffd040, 0.3); charge.glow.renderOrder = 5; scene.add(charge.glow); }
@@ -2289,10 +2428,21 @@ function pollMoveButtons() {
     camera.getWorldDirection(_cd);
     stepSign(dt, _mid, _cd.clone());
   } else { const f = sign.fired && rt && lt; endSign(); sign.fired = f; }   // (no second ultimate until you let go of the triggers)
-  // Charge attack: right grip + right trigger held, let go to fire
+  // How fast your right hand is moving (measured on your body, so walking doesn't count), smoothed over a few frames
+  if (r && dt > 0) {
+    if (handLast) _hv.copy(r.grip.position).sub(handLast).divideScalar(dt).applyQuaternion(rig.quaternion);
+    handVel.lerp(_hv, 0.5);
+    (handLast ??= new THREE.Vector3()).copy(r.grip.position);
+  }
+  // Charge attack: hold the right grip + trigger, then PUSH your hand forward and let go at the same time to launch it
   if (r && rt && rg && !(lt && together)) { trigUsed = true; stepCharge(dt, r.mesh.position, r); }
   else if (charge.t > 0) {
-    if (charge.t >= CHARGE_TIME) vrMove(r, 1);
+    camera.getWorldDirection(_cd);
+    const push = handVel.dot(_cd);
+    if (charge.t >= CHARGE_TIME && push > 0.9) {   // launched with a punch: it flies the way your hand was moving
+      const dir = handVel.clone().normalize();
+      useMove(1, r.mesh.position.clone().addScaledVector(dir, 0.3), dir, r);
+    } else if (charge.t >= CHARGE_TIME) { hint = 'Push your hand forward as you let go to launch it!'; hintAt = performance.now(); drawWrist(); beep(160, 0.12, 'triangle', 0.06); }
     else { hint = 'Hold the grip and trigger longer to charge!'; hintAt = performance.now(); drawWrist(); }
     endCharge();
   }
@@ -2714,6 +2864,8 @@ function respawn(nearX, nearZ) {
 }
 function setupWorld() {
   showWheel();
+  if (save.pendingFruit != null) spawnEatFruit(); else if (eatFruit?.kind === 'wheel') { scene.remove(eatFruit.g); eatFruit = null; }
+  setupGreenhouse();
   setupShopButtons();
   setupRaidButton();
   setupTrainer();
@@ -2859,6 +3011,8 @@ if (roam.on) {
     if ((e.code === 'KeyZ' || e.code === 'KeyX') && nearShop(camera.getWorldPosition(new THREE.Vector3()), 9)) buyItem(e.code === 'KeyZ' ? 0 : 1);
     if (e.code === 'Digit3' && document.pointerLockElement) lapHandSign();   // the hand sign, then the ultimate
     if (e.code === 'Digit4') useDomain();   // Cosmo Fruit: the Ice Realm, Frozen Abyss (domain.js)
+    if (e.code === 'KeyE' && nearEatFruit(_walkBody, 3.5)) eatNow();   // eat the fruit floating in front of you
+    else if (e.code === 'KeyE' && nearGreenhouseDoor(_walkBody)) openGreenhouse();   // open the greenhouse door
     if (e.code === 'KeyE' && _walkBody.distanceTo(world.wheel.button.position) < 4) startSpin();   // the fruit wheel's red button
     if (e.code === 'KeyE' && nearStyleShop(camera.getWorldPosition(new THREE.Vector3()))) openStyleShop();   // the Style Shop (cosmetics)
     if (e.code === 'KeyE' && !save.quest && nearQuestBoard(camera.getWorldPosition(new THREE.Vector3()), 7)) newQuest();
@@ -2876,7 +3030,7 @@ function roamShoot(i = 0) {
   const dir = camera.getWorldDirection(new THREE.Vector3());
   const pos = camera.getWorldPosition(new THREE.Vector3());
   if (i === 2) pos.y -= 0.5; else pos.addScaledVector(dir, 0.8);
-  useMove(i, pos, dir, null, i === 0 ? myPower() || POWERS['Flame Fruit'] : myPower());
+  useMove(i, pos, dir, null, myPower());   // (no fruit eaten yet = no powers)
 }
 // Laptop Gorilla arms (J): like Gorilla Tag. Move the mouse down to swing both long arms down into the ground;
 // hands that touch the ground stick, so pulling them back pushes you forward and up. Let go and you fling.
@@ -3091,8 +3245,9 @@ function updateMovement(dt, t) {
       velocity.set(0, 0, 0);
       for (const v of history) velocity.add(v);
       const fling = SPEED * (power?.fling || 1);
-      velocity.multiplyScalar(1.15 * fling / history.length);
-      if (velocity.length() > 7 * fling) velocity.setLength(7 * fling);
+      velocity.divideScalar(history.length);
+      if (velocity.length() < MIN_FLING) velocity.set(0, 0, 0);   // just walking: no hop
+      else { velocity.multiplyScalar(fling); if (velocity.length() > MAX_FLING * (power?.fling || 1)) velocity.setLength(MAX_FLING * (power?.fling || 1)); }
       history.length = 0;
     }
     velocity.y -= GRAVITY * (power?.gravity || 1) * dt;
@@ -3212,13 +3367,13 @@ if (params.has('selftest')) {
   out.push('   moved forward by ' + (z0 - rig.position.z).toFixed(2) + ' (should be about 0.6)'); mark(Math.abs(z0 - rig.position.z - 0.6) < 0.2);
   run(10, k => setHands(0.75 - k * 0.04, 0.3)); where('4 quick push down');
   run(1, () => setHands(1.65, 0.3)); where('5 hands lifted');
-  out.push('   fling speed up: ' + velocity.y.toFixed(2)); mark(velocity.y > 5);
+  out.push('   fling speed up: ' + velocity.y.toFixed(2)); mark(velocity.y > 2 && velocity.y <= MAX_FLING * (myPower()?.fling || 1) + 0.01);
   let top = rig.position.y; run(40, () => { top = Math.max(top, rig.position.y); });
-  out.push('   jumped up by ' + (top - y0).toFixed(2)); mark(top - y0 > 2);
-  run(650); where('6 landed after the big fling'); mark(Math.abs(velocity.y) < 1 && rig.position.y < top - 1);
+  out.push('   jumped up by ' + (top - y0).toFixed(2)); mark(top - y0 > 0.3);
+  run(650); where('6 landed after the big fling'); mark(Math.abs(velocity.y) < 1 && rig.position.y < top - 0.3);
   // Fruit wheel
   const hadFruit = save.fruit;
-  if (save.fruit === null) { startSpin(); run(72 * 8); }
+  if (save.fruit === null) { startSpin(); run(72 * 8); if (eatFruit) { eatFruit.held = hands[1]; hands[1].mesh.position.copy(camera.getWorldPosition(new THREE.Vector3())); for (let k = 0; k < 20 && eatFruit; k++) updateEatFruit(T); } }   // spin, then grab the fruit and eat it
   out.push('7 wheel: ' + (hadFruit === null ? 'spun and got ' : 'already had ') + myFruit() + (spin ? ' (STILL SPINNING!)' : '')); mark(!!myFruit() && !spin);
   // Blast at a boss
   const boss = world.bosses[0];
@@ -3354,7 +3509,7 @@ renderer.setAnimationLoop(() => {
   else if (roam.on) { updateRoam(dt, t); rig.updateMatrixWorld(true); { const k = roam.keys; updateLaptopHands(dt, !!(k.KeyW || k.KeyA || k.KeyS || k.KeyD || k.ArrowUp || k.ArrowDown || k.ArrowLeft || k.ArrowRight) && !roam.fly); } updateBoat(dt, t, false); _walkBody.copy(rig.position).y += 1; touchThings(t, true); }
   else { orbit.update(); updateBoat(dt, t, false); }
   if (renderer.xr.isPresenting || roam.on) { if (renderer.xr.isPresenting) hands.forEach((h, i) => bendFingers(h, i)); updateArms(); } else hands.forEach(h => { h.mesh.userData.arm.visible = false; });   // arms joined to your shoulders, fingers that bend
-  updateSpin(dt);
+  updateSpin(dt); updateEatFruit(t); updateGreenhouse(dt);
   updateBlasts(dt, t);
   updateFloaters(dt);
   if ((renderer.xr.isPresenting || roam.on) && !params.has('selftest')) { updateHealth(dt, t); updateIslandName(); updateQuestBoard(); }
