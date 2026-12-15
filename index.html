@@ -2128,7 +2128,7 @@ function eatNow() {
   [0, 110, 220].forEach((ms, k) => setTimeout(() => { thump(0.12); beep(240 - k * 40, 0.06, 'square', 0.05); }, ms));   // munch munch munch
   setTimeout(() => { beep(523, 0.15); beep(784, 0.3, 'sine', 0.12); }, 380);
   for (const h of hands) buzz(h, 0.8, 150);
-  hint = f.kind === 'cosmo' ? 'COSMO FRUIT! You are MAX LEVEL. ' + (renderer.xr.isPresenting ? 'Squeeze trigger + grip + B on your right controller' : 'Press 4') + ' for your Domain Expansion!' : 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
+  hint = f.kind === 'cosmo' ? 'COSMO FRUIT! You are MAX LEVEL. ' + (renderer.xr.isPresenting ? 'Squeeze trigger + grip + B on your right controller' : 'Press 4') + ' for your Ice Realm!' : 'You ate the ' + f.name + '! Its powers are yours now!'; hintAt = performance.now();
   showWheel(); applyPerks(); drawWrist();
 }
 function updateEatFruit(t) {
@@ -2158,7 +2158,7 @@ function updateEatFruit(t) {
 function nearEatFruit(p, r = 3) { return !!eatFruit && eatFruit.g.position.distanceTo(p) < r; }
 // ================= The Greenhouse =================
 // A little glass greenhouse in town. The FIRST time you open its door (touch it in VR, press E on the laptop),
-// the Cosmo Fruit is waiting inside: eat it to get the Domain Expansion (the Ice Realm). After that the door stays open.
+// the Cosmo Fruit is waiting inside: eat it to get the Ice Realm. After that the door stays open.
 // (Only once per game save. "Only the first player in the whole world" would need online play, which isn't built yet.)
 let greenhouse = null;
 function setupGreenhouse() {
