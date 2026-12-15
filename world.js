@@ -20536,6 +20536,7 @@ for (const isl of MAP.name === 'Paradise Bay' ? ofTheme('starter') : []) {   // 
         m.dispose();
       }
     });
+    shore.tex.value.dispose();   // (the sea-floor map for the beach foam lives in the water's shader, not on a material, so free it by hand)
   }
 
   return {
